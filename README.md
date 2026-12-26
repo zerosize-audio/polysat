@@ -1,7 +1,7 @@
 # polysat
 
 [![CI](https://github.com/zerosize-audio/polysat/actions/workflows/ci.yml/badge.svg)](https://github.com/zerosize-audio/polysat/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: MIT or Apache-2.0](https://img.shields.io/badge/license-MIT%20or%20Apache--2.0-blue.svg)](#license)
 
 polysat is a saturator, written in Rust, that cannot alias below 20 kHz. It is made to sit in the output of
 a synthesizer or on a voice: every knob can be automated, it works on the host's blocks, and its audio path
@@ -167,4 +167,4 @@ A first version.
 
 ## License
 
-MIT.
+[MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), as you prefer.
