@@ -1,0 +1,86 @@
+# Proofs
+
+| Where | About | Checked by | State |
+|---|---|---|---|
+| `PolysatProofs.lean` | the maths of `MATH_SPEC.md`, over the rationals | Lean 4.37.1, core library only | checks, no `sorry` |
+| `anneal/` | `src/verify_targets.rs`, the shipped Rust code | [Google Anneal](https://github.com/google/anneal) 0.2.0-alpha.19 | **written, not yet run** |
+
+## The Lean proofs
+
+```sh
+cd proofs
+lake build
+```
+
+It takes a few seconds. There is no Mathlib, so there is nothing to download but Lean itself.
+
+| Theorem | Says | `MATH_SPEC.md` |
+|---|---|---|
+| `ceiling_bound` | the gain times the delayed input stays within ±θ, for a θ that may move with the settings | sections 4 and 6 |
+| `gain_le`, `gain_nonneg` | four moving averages in a row keep an upper bound that holds over `4(K - 1) + 1` values, and stay non-negative | section 4, step 5 |
+| `box_le`, `box_ge` | a mean lies between the bounds of its values | section 4, step 5 |
+| `need_mul_le`, `need_nonneg`, `need_le_one` | the needed gain, as the code computes it, times the level is at most θ, and lies in [0, 1] | section 4, step 2 |
+| `release_le`, `release_nonneg`, `release_le_one` | the release, as the code computes it, never exceeds the need, and stays in [0, 1] | section 4, step 3 |
+| `vertex_ge` | the vertex of the parabola is not below the peak sample | section 4, step 1 |
+| `ceilingDelay_spec` | the delay is the smallest that is long enough and makes the latency a whole number | section 5 |
+| `fold_floor`, `fold_floor_exact` | degree `2M - 1` at `M` times the rate folds nothing below `fs / 2` | section 1 |
+| `blend_mono` | the blend of a line and a monotonic curve is monotonic | section 2 |
+| `shift_in_range` | a signal within `1 - \|b\|` stays in the curve's domain after the bias | section 2 |
+
+`ceiling_bound` takes the five steps of section 4 as hypotheses: the level is at least the size of
+the last sample, the need times the level is at most the θ of that sample, the release is at most the need, the held
+value is non-negative and at most each of the last `D` releases, and `4K ≤ D + 3`. The lemmas on
+`need`, `release` and `vertex_ge` discharge the second, third and part of the first for the formulas
+in `src/ceiling.rs`.
+
+Every theorem depends on Lean's three standard axioms only (`propext`, `Classical.choice`,
+`Quot.sound`).
+
+## The Anneal proof
+
+Anneal verifies the compiler's intermediate code (MIR) of `ceiling_delay`, which `Saturator::new`
+calls. The contract (`anneal/helpers/Spec.lean`): for `shortest`, `fractional` below 2⁶² and
+`mask = 2ᵏ - 1` with `k ≤ 62`, the function returns, and its result `d` has
+
+- `shortest ≤ d`,
+- `d < shortest + 2ᵏ`,
+- `(d + fractional) mod 2ᵏ = 0`.
+
+```sh
+cd proofs/anneal
+cargo anneal verify --request helpers/request.json --artifacts /tmp/anneal \
+  --overwrite-artifacts --receipt-out receipt_helpers.json
+python3 check_receipt.py receipt_helpers.json
+```
+
+**This has not been run, and there is no receipt.** The specification and every part of the proof
+that does not mention the captured MIR type-check against Anneal's own Lean libraries: the
+arithmetic of the result (`delayR_eq`, `delay_math`), the typing lemmas and the soundness wrapper.
+The three parts that need the capture (`delayExec`, `delay_exact`, `verify`) have not been checked.
+`delayTree` was written from the shape of the source, and it has to equal what Anneal's symbolic
+execution of the captured MIR returns; if the compiler orders the reads differently, `delayExec`
+fails and the list of obligations in `delayTree` and in `delay_exact` has to be reordered to match.
+A wrong guess cannot pass.
+
+## Not proved
+
+- **Floating point.** The Lean proofs are over the rationals. `f64` rounds, so the bound of the
+  ceiling holds for the shipped code up to rounding; the test
+  `the_ceiling_keeps_every_peak_in_range` covers that, and `Curve::eval` clamps its argument.
+- **That `Ceiling::process` is the five steps.** The hold is a sliding minimum kept in a queue, and
+  the moving averages keep running sums. That these compute the `m` and the means of the proof is
+  read off the code, not proved.
+- **The level away from a peak.** `vertex_ge` covers the branch that uses the parabola. In the
+  other branch the level is the size of the last sample itself.
+- **That the curve is monotonic.** `blend_mono` assumes it of `F`. It follows from the slope
+  `(1 - u²)ⁿ ≥ 0` on [-1, 1], which needs calculus.
+- **The band limit as a statement about signals.** `fold_floor` is its arithmetic. That a
+  polynomial of degree `d` widens a band by `d` needs Fourier analysis, and the shipped halfband
+  filters are not ideal (section 5 gives their stop band).
+- **That the code hands the curve the bias of the sample it is given.** `ceiling_bound` holds for a
+  threshold that moves, if the curve at time `n` uses the bias of time `n - D`. `Core::shape` in
+  `src/lib.rs` keeps the bias in a delay line for that. This is read off the code and covered by the
+  test `the_ceiling_keeps_every_peak_in_range_while_the_settings_move`.
+- **The residue of a moving ceiling** (section 4) and of moving settings (section 6). The first is
+  measured, not bounded. The second is not measured.
+- **The Anneal proof**, until it is run.

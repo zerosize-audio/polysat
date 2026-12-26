@@ -1,0 +1,34 @@
+[package]
+name = "polysat"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "MIT"
+description = "Saturator with no aliasing below 20 kHz by construction: a flat-top polynomial of degree 2M-1 at M times the sample rate, held in range by a look-ahead ceiling"
+repository = "https://github.com/zerosize-audio/polysat"
+readme = "README.md"
+keywords = ["audio", "dsp", "saturation", "distortion", "antialiasing"]
+categories = ["multimedia::audio"]
+include = ["/src", "/examples", "/tests", "/README.md", "/MATH_SPEC.md", "/CHANGELOG.md", "/LICENSE"]
+
+[lints.rust]
+warnings = "deny"
+
+[lints.rustdoc]
+all = "deny"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+cast_precision_loss = "allow"
+cast_possible_truncation = "allow"
+cast_sign_loss = "allow"
+cast_possible_wrap = "allow"
+many_single_char_names = "allow"
+manual_midpoint = "allow"
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+
+[profile.test]
+opt-level = 2

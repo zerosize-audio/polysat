@@ -1,0 +1,25 @@
+# Changelog
+
+This project follows [semantic versioning](https://semver.org). Before 1.0, a new minor version may break
+the API.
+
+## Unreleased
+
+- First version: `Saturator`, `Stereo`, `MidSide`, `Config`, `Params`, `Curve` and `Order`. Curves of
+  order 3, 7 and 15 at 4x, 8x and 16x; a look-ahead ceiling; a one-pole crossover; a dry path delayed to
+  match.
+- `Config` holds what fixes the latency (sample rate, order, look-ahead) and `Params` the knobs.
+  `Config::latency` gives the latency before anything is made.
+- `set_params` changes every knob while the sound runs. The settings glide over `Config::smoothing_ms`.
+  The drive and the bias travel with the audio through the ceiling's delay, so the bound of the ceiling
+  holds while they move, and a straight curve stays a pure delay.
+- `process_block` takes `f32` or `f64` in place. `reset` forgets the sound. `take_ceiling_db` is for a
+  gain-reduction meter.
+- Nothing allocates after `new`, and `tests/no_alloc.rs` checks it. Silence in gives exact zeros out, so
+  no state is left with numbers that are slow to compute with.
+- Any sample rate. Nothing aliases below 0.425 of it, which is 20.4 kHz at 48 kHz.
+- Settings out of range are clamped, and one that is not a number becomes the default.
+- Lean proofs, over the rationals and on Lean's core library, of the bound of the ceiling for a threshold
+  that moves, and of the arithmetic of the band limit, the bias and the ceiling's delay.
+- `verify_targets::ceiling_delay`, with an Anneal specification and proof that have not been run yet.
+- `examples/aliasing.rs` makes `docs/aliasing_by_order.csv`.

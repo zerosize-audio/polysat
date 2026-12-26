@@ -1,0 +1,5 @@
+name = "polysat-proofs"
+defaultTargets = ["PolysatProofs"]
+
+[[lean_lib]]
+name = "PolysatProofs"
