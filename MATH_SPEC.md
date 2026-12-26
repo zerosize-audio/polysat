@@ -1,7 +1,7 @@
 # The maths of polysat
 
 Frequencies in kHz are for a sample rate of 48 kHz unless a formula says otherwise. At another rate
-$f_s$, read 20 kHz as $0.425 f_s$: 18.7 kHz at 44.1 kHz and 40.8 kHz at 96 kHz. Section 9 says which
+$f_s$, read 20 kHz as $0.425 f_s$: 18.7 kHz at 44.1 kHz and 40.8 kHz at 96 kHz. Section 10 says which
 statements are checked by Lean and which are not.
 
 ## 1. Why it cannot alias
@@ -194,15 +194,63 @@ hundred Hz. This is not measured.
 `release_ms` is not smoothed: it only changes how the ceiling recovers, and the bound holds for any
 release.
 
-## 7. Two channels
+## 7. The level
 
-`Stereo` runs one `Saturator` on each channel with the same settings. Their ceilings are not linked:
-far over the range, a peak on one side turns only that side down.
+The curve and the ceiling take level: at 18 dB of drive, notes of a synthesizer come out about 9 dB
+quieter. `Params::auto_level` gives it back in two parts.
+
+**The follower.** Let $x_h$ be the saturated band before the drive and $s$ the same band behind the curve,
+with the drive taken off again. Both are at the top rate and at the same delay. Their powers are averaged
+with a time constant of 3 s,
+
+$$P_x \leftarrow P_x + \kappa\,(x_h^2 - P_x), \qquad P_s \leftarrow P_s + \kappa\,(s^2 - P_s),$$
+
+and the make-up gain is $m = \sqrt{(P_x + \varepsilon)/(P_s + \varepsilon)}$. Both averages start from
+zero, so their quotient is the quotient of the energies so far and needs no time to settle.
+$\varepsilon = 5 \cdot 10^{-8}$, a level of −73 dB of full scale: below it $m$ rests at 1, and silence is
+not turned up.
+
+**The prediction.** After a change of the drive, `odd` or `even`, $P_s$ still remembers the old settings.
+So $P_s$ is multiplied by the factor that the change is expected to put on it, over the time that the
+settings take to arrive. The factor is a quotient of two values of a closed form. With
+$a = \min(1 - |b|,\ dA)$ for the drive $d$ and a peak $A$, write the curve as a polynomial of the
+normalised signal $w = u/a$, $S(aw) = \sum_j c_j w^j$. Then
+
+$$\frac{P_s}{P_x} = \frac{\nu}{(dA)^2}\Big(\sum_{i,j} c_i c_j\,\mu_{i+j} - \big(\sum_i c_i\,\mu_i\big)^2\Big),
+\qquad \mu_{2k} = \prod_{j=0}^{k-1}\frac{2j+1}{\nu + 2j},\quad \mu_{2k+1} = 0.$$
+
+$\mu_i$ are the moments of an amplitude on $[-1, 1]$ with the density $\propto (1-w^2)^{(\nu-3)/2}$, whose
+peak power is $\nu$ times its mean power. A sine is $\nu = 2$, for which the form is exact; the test
+`the_formula_is_the_average_over_a_sine` holds it within 0.001 dB of a direct average. The shipped value is
+$\nu = 5.2$, or 7.2 dB, and $A$ comes from the power of the last 50 ms. The square of the mean is what the
+high-pass of section 2 takes out.
+
+Measured on chords of 256 synthesizer programs, 1.2 s each and from silence, `Stereo` at order 7:
+
+| drive | median change of level | 90 % of the programs |
+|---|---|---|
+| 6 dB | +0.1 dB | −1.1 to +1.5 dB |
+| 18 dB | +0.1 dB | −2.3 to +2.9 dB |
+| 36 dB | 0.0 dB | −3.0 to +3.4 dB |
+
+What is left is the compression itself: the follower matches energy over seconds, so a quiet tail is
+louder than it was and an attack softer.
+
+$m$ multiplies the signal at the top rate, before the decimators. The test `auto_level_does_not_alias`
+finds no more aliasing with it than without.
+
+## 8. Two channels
+
+`Stereo` runs left and right through one ceiling. The level of section 4 is the larger of the two, so
+$\ell[n] \ge |x_c[n-1]|$ for each channel $c$ and the bound holds for both. The gain is the same for both,
+and so is the make-up gain, which compares the sum of their powers. Only the curve treats the channels
+differently.
 
 `MidSide` runs one `Saturator` on $(L+R)/2$ and one on $(L-R)/2$ and returns their sum and difference.
-Both are made from the same `Config`, so they have the same latency.
+Both are made from the same `Config`, so they have the same latency. Each has a ceiling and a make-up gain
+of its own, so with `auto_level` the width stays about what it was.
 
-## 8. What was tried and dropped
+## 9. What was tried and dropped
 
 **Cancelling complex-time poles.** The out-of-band energy of $\tanh(x(t))$ comes from its poles at the
 complex times $t_p$ where $x(t_p) = \pm i(k - \tfrac12)\pi$. The part of the pole term
@@ -222,7 +270,7 @@ oscillator's sine.
 **A degree-7 curve alone.** Without the ceiling, a curve clamped at the top of its range aliases as
 badly as $\tanh$ once the signal is 6 dB over (−106 dB against −102 dB at 4x).
 
-## 9. What is proved
+## 10. What is proved
 
 [`proofs/`](proofs/README.md) holds Lean proofs, over the rationals, of:
 

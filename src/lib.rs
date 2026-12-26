@@ -33,6 +33,7 @@ struct Readme;
 mod ceiling;
 mod curve;
 mod halfband;
+mod level;
 mod ring;
 pub mod verify_targets;
 
@@ -40,6 +41,7 @@ pub use curve::{Curve, Order};
 
 use ceiling::Ceiling;
 use halfband::{Down2, STAGES, Up2};
+use level::Follower;
 use ring::History;
 use std::f64::consts::TAU;
 
@@ -139,6 +141,10 @@ pub struct Params {
     pub output_db: f64,
     /// How quickly the ceiling lets go after a peak.
     pub release_ms: f64,
+    /// Gives back the level that the curve and the ceiling take, so that the drive changes the
+    /// colour and not the loudness. It follows the sound over 3 s, and a new setting of the drive
+    /// is met by calculation, at once.
+    pub auto_level: bool,
 }
 
 impl Default for Params {
@@ -152,6 +158,7 @@ impl Default for Params {
             balance: 1.0,
             output_db: 0.0,
             release_ms: 80.0,
+            auto_level: false,
         }
     }
 }
@@ -172,6 +179,7 @@ impl Params {
             balance: or(self.balance, d.balance).clamp(0.0, 1.0),
             output_db: or(self.output_db, d.output_db).min(120.0),
             release_ms: or(self.release_ms, d.release_ms).max(0.0),
+            auto_level: self.auto_level,
         }
     }
 }
@@ -236,67 +244,97 @@ impl<const N: usize> Ramp<N> {
     }
 }
 
-/// What runs at the top rate.
+/// What runs at the top rate, for `C` channels that share one gain of the ceiling.
 #[derive(Clone, Debug)]
-struct Core {
-    /// What moves at the top rate: the drive, the bias, `odd`, the gain behind the curve and
-    /// the coefficient of the crossover.
-    knobs: Ramp<5>,
+struct Core<const C: usize> {
+    /// What moves at the top rate: the drive, the bias, `odd`, the gain behind the curve, the
+    /// coefficient of the crossover and how much of the make-up gain is used.
+    knobs: Ramp<6>,
     /// Whether there is a crossover. Without one the low band drains away.
     split: bool,
-    low: f64,
+    low: [f64; C],
     drain: f64,
-    low_delay: History,
+    low_delay: History<[f64; C]>,
     inv_drive: f64,
     /// The top of the curve's range at the previous sample.
     range: f64,
-    ceiling: Ceiling,
+    ceiling: Ceiling<C>,
     /// `1 / drive` and the bias, delayed as the ceiling delays the audio. A sample then meets
     /// the gain and the curve that it was measured for.
     late: History<[f64; 2]>,
     curve: Curve,
-    dc: f64,
+    dc: [f64; C],
     dc_rate: f64,
+    follower: Follower,
     peak: f64,
     min_gain: f64,
 }
 
-impl Core {
-    fn shape(&mut self, x: f64) -> f64 {
+impl<const C: usize> Core<C> {
+    fn shape(&mut self, x: [f64; C]) -> [f64; C] {
         let moved = self.knobs.tick();
-        let [drive, bias, odd, sat_gain, split] = self.knobs.now;
+        let [drive, bias, odd, sat_gain, split, make_up] = self.knobs.now;
         if moved {
             self.inv_drive = 1.0 / drive;
         }
 
-        if self.split {
-            self.low += split * (x - self.low);
-        } else {
-            self.low -= self.drain * self.low;
-        }
-        if self.low.abs() < TINY {
-            self.low = 0.0;
+        for (low, x) in self.low.iter_mut().zip(x) {
+            if self.split {
+                *low += split * (x - *low);
+            } else {
+                *low -= self.drain * *low;
+            }
+            if low.abs() < TINY {
+                *low = 0.0;
+            }
         }
 
-        let (gain, delayed) = self.ceiling.process(drive * (x - self.low), self.range);
+        let high = std::array::from_fn(|c| drive * (x[c] - self.low[c]));
+        let (gain, delayed) = self.ceiling.process(high, self.range);
         self.range = 1.0 - bias.abs();
         let [inv_drive, bias] = self.late.push([self.inv_drive, bias]);
-        let u = gain * delayed;
-        self.peak = self.peak.max(u.abs() + bias.abs());
         self.min_gain = self.min_gain.min(gain);
 
         self.curve.set(odd, bias);
-        let mut sat = self.curve.eval(u) * (sat_gain * inv_drive);
+        let mut sat = delayed.map(|x| {
+            let u = gain * x;
+            self.peak = self.peak.max(u.abs() + bias.abs());
+            self.curve.eval(u) * inv_drive
+        });
         // A shifted curve makes DC. A 5 Hz high-pass takes it out, and drains when not needed.
-        if bias != 0.0 || self.dc != 0.0 {
-            let dc = self.dc;
-            self.dc += self.dc_rate * (if bias == 0.0 { 0.0 } else { sat } - dc);
-            if self.dc.abs() < TINY {
-                self.dc = 0.0;
+        for (sat, dc) in sat.iter_mut().zip(&mut self.dc) {
+            if bias != 0.0 || *dc != 0.0 {
+                let before = *dc;
+                *dc += self.dc_rate * (if bias == 0.0 { 0.0 } else { *sat } - before);
+                if dc.abs() < TINY {
+                    *dc = 0.0;
+                }
+                *sat -= before;
             }
-            sat -= dc;
         }
-        self.low_delay.push(self.low) + sat
+
+        let mut gain = sat_gain;
+        if make_up != 0.0 || self.knobs.left > 0 {
+            let power = |frame: [f64; C]| frame.iter().map(|x| x * x).sum::<f64>() / C as f64;
+            let found = self.follower.process(power(delayed.map(|x| x * inv_drive)), power(sat));
+            gain *= 1.0 + make_up * (found - 1.0);
+        }
+        let low = self.low_delay.push(self.low);
+        std::array::from_fn(|c| low[c] + sat[c] * gain)
+    }
+
+    fn send(&mut self, order: Order, target: [f64; 6]) {
+        let [drive, bias, odd, .., make_up] = self.knobs.target;
+        if make_up == 0.0 && self.knobs.left == 0 {
+            self.follower.reset();
+        }
+        let to = [target[0], target[1], target[2]];
+        let from = [drive, bias, odd];
+        if !same(&from, &to) {
+            let factor = level::change(order, [from, to], self.follower.peak());
+            self.follower.expect(factor, self.knobs.len);
+        }
+        self.knobs.send(target);
     }
 
     fn reset(&mut self) {
@@ -304,11 +342,12 @@ impl Core {
         let [drive, bias, ..] = self.knobs.now;
         self.inv_drive = 1.0 / drive;
         self.range = 1.0 - bias.abs();
-        self.low = 0.0;
-        self.low_delay.fill(0.0);
+        self.low = [0.0; C];
+        self.low_delay.fill([0.0; C]);
         self.ceiling.reset();
         self.late.fill([self.inv_drive, bias]);
-        self.dc = 0.0;
+        self.dc = [0.0; C];
+        self.follower.reset();
         self.peak = 0.0;
         self.min_gain = 1.0;
     }
@@ -346,57 +385,57 @@ impl Sample for f64 {
     }
 }
 
-/// One channel.
-///
-/// Making one allocates. Nothing else does: `process`, `process_block`, `set_params` and
-/// `reset` are safe on the audio thread.
+/// `C` channels with the same settings and one gain of the ceiling, from the sample rate to the
+/// top rate and back.
 #[derive(Clone, Debug)]
-pub struct Saturator {
+struct Chain<const C: usize> {
     config: Config,
     params: Params,
     top_rate: f64,
-    up: Vec<Up2>,
-    down: Vec<Down2>,
-    core: Core,
-    dry: History,
+    up: Vec<[Up2; C]>,
+    down: Vec<[Down2; C]>,
+    core: Core<C>,
+    dry: History<[f64; C]>,
     /// The balance and the gain of the output.
     mix: Ramp<2>,
     latency: usize,
 }
 
-impl Saturator {
-    /// # Panics
-    ///
-    /// If `config.sample_rate` is not a positive number.
-    #[must_use]
-    pub fn new(config: Config, params: Params) -> Self {
+impl<const C: usize> Chain<C> {
+    fn new(config: Config, params: Params) -> Self {
         let Layout { stages, top_rate, box_len, delay, latency } = config.layout();
         let params = params.sanitized();
         let (knobs, split, mix) = Self::targets(&params, top_rate);
         let [drive, bias, odd, ..] = knobs;
+        let stages = &STAGES[..stages];
         Self {
             config,
             params,
             top_rate,
-            up: STAGES[..stages].iter().map(|&(m, beta)| Up2::new(m, beta)).collect(),
-            down: STAGES[..stages].iter().rev().map(|&(m, beta)| Down2::new(m, beta)).collect(),
+            up: stages.iter().map(|&(m, beta)| std::array::from_fn(|_| Up2::new(m, beta))).collect(),
+            down: stages
+                .iter()
+                .rev()
+                .map(|&(m, beta)| std::array::from_fn(|_| Down2::new(m, beta)))
+                .collect(),
             core: Core {
                 knobs: Ramp::new(knobs, config.smoothing(top_rate)),
                 split,
-                low: 0.0,
+                low: [0.0; C],
                 drain: 1.0 - (-TAU * 20.0 / top_rate).exp(),
-                low_delay: History::new(delay, 0.0),
+                low_delay: History::new(delay, [0.0; C]),
                 inv_drive: 1.0 / drive,
                 range: 1.0 - bias.abs(),
                 ceiling: Ceiling::new(box_len, delay, params.release_ms * 1e-3 * top_rate),
                 late: History::new(delay, [1.0 / drive, bias]),
                 curve: Curve::new(config.order, odd, bias),
-                dc: 0.0,
+                dc: [0.0; C],
                 dc_rate: TAU * 5.0 / top_rate,
+                follower: Follower::new(top_rate),
                 peak: 0.0,
                 min_gain: 1.0,
             },
-            dry: History::new(latency, 0.0),
+            dry: History::new(latency, [0.0; C]),
             mix: Ramp::new(mix, config.smoothing(config.sample_rate)),
             latency,
         }
@@ -404,31 +443,15 @@ impl Saturator {
 
     /// Where the settings put what moves at the top rate, whether there is a crossover, and
     /// what moves at the sample rate.
-    fn targets(p: &Params, top_rate: f64) -> ([f64; 5], bool, [f64; 2]) {
+    fn targets(p: &Params, top_rate: f64) -> ([f64; 6], bool, [f64; 2]) {
         let split = p.cutoff_hz > 0.0;
         let pole = if split { 1.0 - (-TAU * p.cutoff_hz / top_rate).exp() } else { 0.0 };
-        ([db(p.drive_db), p.even, p.odd, db(p.sat_gain_db), pole], split, [p.balance, db(p.output_db)])
+        let make_up = f64::from(u8::from(p.auto_level));
+        let knobs = [db(p.drive_db), p.even, p.odd, db(p.sat_gain_db), pole, make_up];
+        (knobs, split, [p.balance, db(p.output_db)])
     }
 
-    /// What this was made from.
-    #[must_use]
-    pub fn config(&self) -> Config {
-        self.config
-    }
-
-    /// The settings that it is at or on its way to.
-    #[must_use]
-    pub fn params(&self) -> Params {
-        self.params
-    }
-
-    /// Changes the settings. They glide there over [`Config::smoothing_ms`], so this may be
-    /// called before every block, or before every sample, with the host's automation.
-    /// Settings that are already in force cost a comparison.
-    ///
-    /// The latency does not change, and neither does the promise of the ceiling: a sample
-    /// meets the drive and the curve that it was measured for.
-    pub fn set_params(&mut self, params: Params) {
+    fn set_params(&mut self, params: Params) {
         let params = params.sanitized();
         if params == self.params {
             return;
@@ -438,7 +461,7 @@ impl Saturator {
             self.core.ceiling.set_release(params.release_ms * 1e-3 * self.top_rate);
         }
         if !same(&knobs, &self.core.knobs.target) {
-            self.core.knobs.send(knobs);
+            self.core.send(self.config.order, knobs);
         }
         self.core.split = split;
         if !same(&mix, &self.mix.target) {
@@ -447,51 +470,135 @@ impl Saturator {
         self.params = params;
     }
 
-    /// Forgets all sound, as after `new`, and puts the settings where they were going. For a
-    /// host's reset, or before a voice is used for another note.
-    pub fn reset(&mut self) {
-        self.up.iter_mut().for_each(Up2::reset);
-        self.down.iter_mut().for_each(Down2::reset);
+    fn reset(&mut self) {
+        self.up.iter_mut().flatten().for_each(Up2::reset);
+        self.down.iter_mut().flatten().for_each(Down2::reset);
         self.core.reset();
-        self.dry.fill(0.0);
+        self.dry.fill([0.0; C]);
         self.mix.arrive();
     }
 
-    /// The delay from input to output, in samples.
-    #[must_use]
-    pub fn latency(&self) -> usize {
-        self.latency
-    }
-
-    /// The largest value that the curve has been given since the last `reset`, as a part of
-    /// what it can take. It never exceeds 1.
-    #[must_use]
-    pub fn peak(&self) -> f64 {
-        self.core.peak
-    }
-
-    /// The lowest gain that the ceiling has applied since the last `reset` or
-    /// [`take_ceiling_db`](Self::take_ceiling_db), in dB. 0 means that it has not moved.
-    #[must_use]
-    pub fn ceiling_db(&self) -> f64 {
+    fn ceiling_db(&self) -> f64 {
         20.0 * self.core.min_gain.log10()
     }
 
-    /// [`ceiling_db`](Self::ceiling_db), and starts measuring afresh. For a meter: call it once
-    /// per block or per frame of the display.
-    pub fn take_ceiling_db(&mut self) -> f64 {
+    fn take_ceiling_db(&mut self) -> f64 {
         let db = self.ceiling_db();
         self.core.min_gain = 1.0;
         db
     }
 
-    /// One sample in, one sample out.
-    pub fn process(&mut self, x: f64) -> f64 {
+    fn make_up_db(&self) -> f64 {
+        let amount = self.core.knobs.now[5];
+        20.0 * (1.0 + amount * (self.core.follower.gain() - 1.0)).log10()
+    }
+
+    fn process(&mut self, x: [f64; C]) -> [f64; C] {
         let wet = Self::stage(&mut self.up, &mut self.down, &mut self.core, x);
         let dry = self.dry.push(x);
         self.mix.tick();
         let [balance, output] = self.mix.now;
-        output * (dry + balance * (wet - dry))
+        std::array::from_fn(|c| output * (dry[c] + balance * (wet[c] - dry[c])))
+    }
+
+    fn stage(up: &mut [[Up2; C]], down: &mut [[Down2; C]], core: &mut Core<C>, x: [f64; C]) -> [f64; C] {
+        let Some((first, rest_up)) = up.split_first_mut() else { return core.shape(x) };
+        let (last, rest_down) = down.split_last_mut().expect("one decimator for each interpolator");
+        let doubled: [[f64; 2]; C] = std::array::from_fn(|c| first[c].process(x[c]));
+        let [even, odd] = [0, 1].map(|n| Self::stage(rest_up, rest_down, core, doubled.map(|pair| pair[n])));
+        std::array::from_fn(|c| last[c].process([even[c], odd[c]]))
+    }
+}
+
+/// The methods that a saturator of one channel and one of two have in common.
+macro_rules! chain_methods {
+    () => {
+        /// Makes everything that will ever be needed. This is the only place that allocates.
+        ///
+        /// # Panics
+        ///
+        /// If `config.sample_rate` is not a positive number.
+        #[must_use]
+        pub fn new(config: Config, params: Params) -> Self {
+            Self(Chain::new(config, params))
+        }
+
+        /// What this was made from.
+        #[must_use]
+        pub fn config(&self) -> Config {
+            self.0.config
+        }
+
+        /// The settings that it is at or on its way to.
+        #[must_use]
+        pub fn params(&self) -> Params {
+            self.0.params
+        }
+
+        /// Changes the settings. They glide there over [`Config::smoothing_ms`], so this may be
+        /// called before every block with the host's automation. Settings that are already in
+        /// force cost a comparison, and a new drive, `odd` or `even` about a microsecond.
+        ///
+        /// The latency does not change, and neither does the promise of the ceiling: a sample
+        /// meets the drive and the curve that it was measured for.
+        pub fn set_params(&mut self, params: Params) {
+            self.0.set_params(params);
+        }
+
+        /// Forgets all sound, as after `new`, and puts the settings where they were going. For a
+        /// host's reset, or before a voice is used for another note.
+        pub fn reset(&mut self) {
+            self.0.reset();
+        }
+
+        /// The delay from input to output, in samples.
+        #[must_use]
+        pub fn latency(&self) -> usize {
+            self.0.latency
+        }
+
+        /// The largest value that the curve has been given since the last `reset`, as a part of
+        /// what it can take. It never exceeds 1.
+        #[must_use]
+        pub fn peak(&self) -> f64 {
+            self.0.core.peak
+        }
+
+        /// The lowest gain that the ceiling has applied since the last `reset` or
+        /// [`take_ceiling_db`](Self::take_ceiling_db), in dB. 0 means that it has not moved.
+        #[must_use]
+        pub fn ceiling_db(&self) -> f64 {
+            self.0.ceiling_db()
+        }
+
+        /// [`ceiling_db`](Self::ceiling_db), and starts measuring afresh. For a meter: call it once
+        /// per block or per frame of the display.
+        pub fn take_ceiling_db(&mut self) -> f64 {
+            self.0.take_ceiling_db()
+        }
+
+        /// The gain that [`Params::auto_level`] applies now, in dB.
+        #[must_use]
+        pub fn make_up_db(&self) -> f64 {
+            self.0.make_up_db()
+        }
+    };
+}
+
+/// One channel.
+///
+/// Making one allocates. Nothing else does: `process`, `process_block`, `set_params` and
+/// `reset` are safe on the audio thread.
+#[derive(Clone, Debug)]
+pub struct Saturator(Chain<1>);
+
+impl Saturator {
+    chain_methods!();
+
+    /// One sample in, one sample out.
+    pub fn process(&mut self, x: f64) -> f64 {
+        let [y] = self.0.process([x]);
+        y
     }
 
     /// A block in place, of `f32` or `f64` samples.
@@ -500,65 +607,30 @@ impl Saturator {
             *x = S::from_f64(self.process(x.to_f64()));
         }
     }
-
-    fn stage(up: &mut [Up2], down: &mut [Down2], core: &mut Core, x: f64) -> f64 {
-        let Some((first, rest_up)) = up.split_first_mut() else { return core.shape(x) };
-        let (last, rest_down) = down.split_last_mut().expect("one decimator for each interpolator");
-        last.process(first.process(x).map(|s| Self::stage(rest_up, rest_down, core, s)))
-    }
 }
 
-/// Two channels with the same settings, each saturated by itself.
+/// Left and right with the same settings.
+///
+/// The ceiling and the make-up gain are the same for both, so a loud side does not move the
+/// stereo image.
 #[derive(Clone, Debug)]
-pub struct Stereo {
-    left: Saturator,
-    right: Saturator,
-}
+pub struct Stereo(Chain<2>);
 
 impl Stereo {
-    /// # Panics
-    ///
-    /// If `config.sample_rate` is not a positive number.
-    #[must_use]
-    pub fn new(config: Config, params: Params) -> Self {
-        let left = Saturator::new(config, params);
-        Self { right: left.clone(), left }
-    }
-
-    /// See [`Saturator::set_params`].
-    pub fn set_params(&mut self, params: Params) {
-        self.left.set_params(params);
-        self.right.set_params(params);
-    }
-
-    /// See [`Saturator::reset`].
-    pub fn reset(&mut self) {
-        self.left.reset();
-        self.right.reset();
-    }
-
-    /// The delay from input to output, in samples.
-    #[must_use]
-    pub fn latency(&self) -> usize {
-        self.left.latency()
-    }
-
-    /// The left and the right saturator, for their meters.
-    #[must_use]
-    pub fn channels(&mut self) -> [&mut Saturator; 2] {
-        [&mut self.left, &mut self.right]
-    }
+    chain_methods!();
 
     /// One frame in, one frame out.
-    pub fn process(&mut self, [left, right]: [f64; 2]) -> [f64; 2] {
-        [self.left.process(left), self.right.process(right)]
+    pub fn process(&mut self, frame: [f64; 2]) -> [f64; 2] {
+        self.0.process(frame)
     }
 
     /// A block in place. The two slices are a host's channels and have the same length.
     pub fn process_block<S: Sample>(&mut self, left: &mut [S], right: &mut [S]) {
         debug_assert_eq!(left.len(), right.len(), "the channels of a block have the same length");
-        self.left.process_block(left);
-        self.right.process_block(right);
+        for (l, r) in left.iter_mut().zip(right) {
+            let [a, b] = self.process([l.to_f64(), r.to_f64()]);
+            (*l, *r) = (S::from_f64(a), S::from_f64(b));
+        }
     }
 }
 

@@ -15,6 +15,10 @@ the API.
   holds while they move, and a straight curve stays a pure delay.
 - `process_block` takes `f32` or `f64` in place. `reset` forgets the sound. `take_ceiling_db` is for a
   gain-reduction meter.
+- `Params::auto_level` gives back the level that the curve and the ceiling take. It compares the power before
+  and behind the curve, and calculates what a new drive, `odd` or `even` will do. `make_up_db` reads the gain.
+- `Stereo` has one ceiling for both channels, so a loud side does not move the stereo image. Its meters are
+  methods of its own, and `channels` is gone.
 - Nothing allocates after `new`, and `tests/no_alloc.rs` checks it. Silence in gives exact zeros out, so
   no state is left with numbers that are slow to compute with.
 - Any sample rate. Nothing aliases below 0.425 of it, which is 20.4 kHz at 48 kHz.

@@ -50,8 +50,7 @@ sat.set_params(Params { drive_db: 9.0, even: 0.1, cutoff_hz: 150.0, ..Params::de
 sat.process_block(&mut left, &mut right);
 
 // For a gain-reduction meter: the lowest gain of the ceiling since the last look, in dB.
-let [l, r] = sat.channels();
-let reduction_db = l.take_ceiling_db().min(r.take_ceiling_db());
+let reduction_db = sat.take_ceiling_db();
 assert!(reduction_db <= 0.0 && latency == sat.latency());
 ```
 
@@ -77,13 +76,13 @@ opt-level = 3
 | type | what it is for |
 |---|---|
 | `Saturator` | one channel |
-| `Stereo` | left and right with the same settings |
+| `Stereo` | left and right with the same settings, one ceiling and one make-up gain |
 | `MidSide` | mid and side with settings of their own |
 | `Config` | the sample rate, the order, the look-ahead and the smoothing: fixed for the life of a saturator |
 | `Params` | the knobs |
 | `Curve` | the curve by itself, for drawing it |
 
-All three saturators have the same methods:
+All three saturators have these methods:
 
 | method | |
 |---|---|
@@ -92,6 +91,7 @@ All three saturators have the same methods:
 | `process(x)` | one sample or frame of `f64` |
 | `process_block(..)` | a block of `f32` or `f64`, in place |
 | `reset()` | forgets all sound |
+| `take_ceiling_db()`, `make_up_db()` | what the ceiling takes and `auto_level` gives, for meters. `MidSide` has them on each of its `channels()` |
 | `latency()` | the delay in samples. It is the same as `Config::latency()` and never changes |
 
 ### The knobs
@@ -106,6 +106,7 @@ All three saturators have the same methods:
 | `balance` | 0 to 1 | 1 | from the dry signal, delayed to match, to the saturated one |
 | `output_db` | up to 120 | 0 | gain of the output |
 | `release_ms` | from 0 | 80 | how quickly the ceiling lets go after a peak |
+| `auto_level` | on or off | off | gives back the level that the curve and the ceiling take ([section 7](MATH_SPEC.md#7-the-level)) |
 
 Values out of range are clamped, and one that is not a number becomes the default.
 
@@ -151,8 +152,6 @@ signal: it is cleaner at low drive and gets worse without limit.
 A first version.
 
 - **The sound has not been judged by ear.**
-- **The ceilings of `Stereo` are not linked.** Far over the range, a peak on one side turns only that side
-  down.
 - **No SIMD**, and the filters do not use their symmetry.
 - **Proofs cover the maths, not yet the code.** The bound of the ceiling, also while the settings move, and
   the arithmetic of the band limit and of the latency are checked by Lean over the rationals. The Anneal
@@ -165,6 +164,7 @@ A first version.
 - `src/lib.rs`: `Saturator`, `Stereo`, `MidSide`, `Config`, `Params`.
 - `src/curve.rs`: the curve and its orders.
 - `src/ceiling.rs`: the look-ahead ceiling.
+- `src/level.rs`: the make-up gain.
 - `src/halfband.rs`: the 2x stages.
 - `src/verify_targets.rs`: the integer helper that Anneal takes.
 - `tests/properties.rs`: the claims of `MATH_SPEC.md` on the shipped code.

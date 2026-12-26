@@ -175,6 +175,7 @@ fn automation(next: &mut impl FnMut() -> f64, odd: f64, even: f64) -> Params {
         balance: 1.0,
         output_db: 0.0,
         release_ms: 200.0 * next(),
+        auto_level: next() < 0.5,
     }
 }
 
@@ -249,6 +250,7 @@ fn reset_is_a_new_saturator() {
     let x = multisine(18_000.0);
     let p = Params { drive_db: 18.0, even: 0.2, cutoff_hz: 120.0, ..Params::default() };
     for order in ORDERS {
+        let p = Params { auto_level: order == Order::Seven, ..p };
         let mut used = Saturator::new(config(order), Params::default());
         used.set_params(p);
         let _ = steady_state(&mut used, &x, 1);
@@ -327,6 +329,7 @@ fn settings_out_of_range_do_no_harm() {
         balance: 3.0,
         output_db: f64::NEG_INFINITY,
         release_ms: -1.0,
+        auto_level: true,
     };
     let mut sat =
         Saturator::new(Config { lookahead_ms: f64::NAN, smoothing_ms: -3.0, ..Config::new(RATE) }, wild);
@@ -335,4 +338,96 @@ fn settings_out_of_range_do_no_harm() {
     sat.set_params(Params { output_db: 0.0, ..wild });
     assert!((0..2000).all(|n| sat.process(f64::from(n % 7) - 3.0).is_finite()));
     assert!(sat.peak() <= 1.0 + 1e-12);
+}
+
+/// Notes that differ in level, crest and decay, one after the other.
+fn notes(level: f64) -> Vec<f64> {
+    let mut next = noise(3);
+    (0..4 * RATE as usize)
+        .map(|n| {
+            let t = n as f64 / RATE;
+            let note = (t * 2.0).fract();
+            let tone: f64 = (1..12).map(|h| (TAU * 110.0 * f64::from(h) * t).sin() / f64::from(h)).sum();
+            level * (-3.0 * note).exp() * (0.4 * tone + 0.05 * next())
+        })
+        .collect()
+}
+
+fn rms_db(x: &[f64]) -> f64 {
+    10.0 * (x.iter().map(|v| v * v).sum::<f64>() / x.len() as f64).log10()
+}
+
+#[test]
+fn auto_level_keeps_the_level() {
+    for order in ORDERS {
+        for level in [0.05, 0.3, 1.0] {
+            for (drive_db, even, cutoff_hz) in
+                [(6.0, 0.0, 0.0), (18.0, 0.2, 0.0), (36.0, 0.0, 0.0), (24.0, 0.0, 200.0)]
+            {
+                let x = notes(level);
+                let p = Params { drive_db, even, cutoff_hz, auto_level: true, ..Params::default() };
+                let mut sat = Saturator::new(config(order), p);
+                let y: Vec<f64> = x.iter().map(|&v| sat.process(v)).collect();
+                let (start, latency) = (RATE as usize, sat.latency());
+                let change = rms_db(&y[start..]) - rms_db(&x[start - latency..x.len() - latency]);
+                assert!(change.abs() < 1.0, "{order:?}, {level}, {drive_db} dB: {change:+.2} dB");
+            }
+        }
+    }
+}
+
+#[test]
+fn auto_level_meets_a_new_drive_at_once() {
+    // A steady tone, so that every difference is the change's.
+    let x: Vec<f64> = (0..3 * RATE as usize).map(|n| 0.3 * (n as f64 * 0.03).sin()).collect();
+    for (from, to) in [(6.0, 24.0), (30.0, 3.0)] {
+        let p = Params { drive_db: from, auto_level: true, ..Params::default() };
+        let mut sat = Saturator::new(Config::new(RATE), p);
+        let (before, after) = x.split_at(2 * RATE as usize);
+        for &v in before {
+            sat.process(v);
+        }
+        sat.set_params(Params { drive_db: to, ..p });
+        let y: Vec<f64> = after.iter().map(|&v| sat.process(v)).collect();
+        // 50 to 150 ms after the change.
+        let change = rms_db(&y[2400..7200]) - rms_db(&x);
+        assert!(change.abs() < 2.5, "{from} to {to} dB: {change:+.2} dB");
+    }
+}
+
+#[test]
+fn auto_level_does_not_turn_up_what_is_nearly_silent() {
+    let p = Params { drive_db: 36.0, auto_level: true, ..Params::default() };
+    let mut sat = Saturator::new(Config::new(RATE), p);
+    for n in 0..RATE as usize {
+        sat.process(1e-4 * (n as f64 * 0.05).sin());
+    }
+    assert!(sat.make_up_db().abs() < 0.5, "{} dB", sat.make_up_db());
+}
+
+#[test]
+fn auto_level_does_not_alias() {
+    let x = multisine(18_000.0);
+    for order in ORDERS {
+        let alias = |auto_level| {
+            let p = Params { drive_db: 12.0, auto_level, ..Params::default() };
+            alias_db(&steady_state(&mut Saturator::new(config(order), p), &x, 40))
+        };
+        let (with, without) = (alias(true), alias(false));
+        assert!(with < without + 3.0, "{order:?}: {with:.1} dB, {without:.1} dB without");
+    }
+}
+
+#[test]
+fn a_loud_side_does_not_move_the_stereo_image() {
+    let x = notes(1.0);
+    for auto_level in [false, true] {
+        let p = Params { drive_db: 24.0, odd: 0.0, auto_level, ..Params::default() };
+        let mut stereo = Stereo::new(Config::new(RATE), p);
+        for &v in &x {
+            let [l, r] = stereo.process([v, 0.25 * v]);
+            assert!((r - 0.25 * l).abs() < 1e-12);
+        }
+        assert!(stereo.ceiling_db() < -10.0 && stereo.peak() <= 1.0 + 1e-12);
+    }
 }

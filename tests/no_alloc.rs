@@ -50,12 +50,13 @@ fn processing_setting_and_resetting_do_not_allocate() {
                 even: f64::from(block % 11) * 0.05 - 0.25,
                 cutoff_hz: f64::from(block % 3) * 100.0,
                 release_ms: f64::from(block % 13),
+                auto_level: block % 7 < 4,
                 ..Params::default()
             };
             mono.set_params(p);
             stereo.set_params(p);
             mid_side.set_params(p, Params::default());
-            sum += mono.process(f64::from(level)) + mono.take_ceiling_db();
+            sum += mono.process(f64::from(level)) + mono.take_ceiling_db() + stereo.make_up_db();
             mono.process_block(&mut left);
             stereo.process_block(&mut left, &mut right);
             mid_side.process_block(&mut left, &mut right);
