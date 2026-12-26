@@ -20,6 +20,13 @@ low enough. This one picks the curve so that there is nothing to remove:
 The curve is the integral of $(1-u^2)^n$, an error-function shape that arrives flat at the top.
 [`MATH_SPEC.md`](MATH_SPEC.md) has the maths, the measurements and what is not proved.
 
+**Listen:** [polysat-demo.mp3](docs/audio/polysat-demo.mp3) plays two bars of a live drum kit at a time: dry
+(0:00), 6 dB of drive (0:05), 18 dB (0:09), 30 dB with a release of 30 ms (0:14), 12 dB with `even` at 0.3
+(0:18), 18 dB above a crossover at 200 Hz (0:23), 24 dB mixed half and half with the dry drums (0:27), and
+dry again (0:32). Every part is at order 7 and brought to the loudness of the dry drums. The drums are
+[106 BPM Drum Loop 1](https://freesound.org/people/esares/sounds/431874/) by esares, CC0, from
+Freesound's MP3 preview, and each part went through [`examples/render.rs`](examples/render.rs).
+
 ## Use
 
 ```toml
