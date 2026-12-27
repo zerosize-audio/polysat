@@ -291,6 +291,9 @@ badly as $\tanh$ once the signal is 6 dB over (−106 dB against −102 dB at 4x
   into the control's band; Theorem 3, that its gain is above 0, at most 1, and keeps every
   input below $\theta$; that a filtered power is at least the power under a dominating kernel; and the
   arithmetic of the two fold budgets;
+- on Mathlib ([`proofs/analysis/`](proofs/analysis/PolysatAnalysis.lean)): $\cos kt = T_k(\cos t)$ and with it
+  Theorem 2, (a) ⇒ (b), for real polynomials; that an image has the same samples; and that the
+  frequency of the corollary exists;
 - that the ceiling's delay is the smallest that is long enough and makes the latency of section 5 a
   whole number.
 
@@ -300,8 +303,7 @@ written and has not been run.
 Not proved: anything about `f64` rounding; that the Lean models of the queue, the running sums and the
 ring are the compiled code; that $F_n$ is monotonic; the band limit as a statement about
 signals, with the shipped filters; the residue of a moving ceiling (section 4), which is
-measured, not bounded; and, for the leveller, the cosine's addition theorem and that a sampled sinusoid is a sum of powers $z^n$, which are
-taken from outside Lean; the continuity step in the corollary of section 11.2; and how fast
+measured, not bounded; and, for the leveller, the assembly of the corollary of section 11.2 from its proved pieces; Theorem 4; and how fast
 the spectrum of its gain falls, which is measured.
 
 ## 11. The leveller
@@ -352,9 +354,9 @@ kernel: −72.3 dB predicted and measured. With $\phi(u) = u^8$: −274 dB, the 
 (a) ⇒ (b): $\cos kt = T_k(\cos t)$ with the Chebyshev polynomial $T_k$, of degree $k$. So (a) for
 $A = A_0$ says $\phi(A_0 u) = \sum_{k \le N} c_k T_k(u)$ for every $u = \cos t$, that is, on $[-1, 1]$,
 and the right side is a polynomial of degree at most $N$. ∎ (Lean: `no_high_harmonic_is_polynomial`,
-with $T_k$ defined by its recurrence. `cosine_is_chebyshev` derives $\cos kt = T_k(\cos t)$ from
-$\cos 0 = 1$ and the addition theorem $\cos (k+2)t = 2\cos t\cos (k+1)t - \cos kt$, which is the one
-fact about the cosine taken from outside Lean.)
+with $T_k$ defined by its recurrence. On Mathlib, for the real cosine and real polynomials:
+`PolysatAnalysis.no_high_harmonic_is_polynomial`, with `cos_nat_mul_eq_cheb` for
+$\cos kt = T_k(\cos t)$.)
 
 If "no harmonic above the $N$-th" is read instead as "the Fourier coefficients beyond $N$ vanish",
 the two readings agree for continuous $\phi$ by Fejér's theorem. The proof here does not need it.
@@ -379,7 +381,8 @@ the two readings agree for continuous $\phi$ by Fejér's theorem. The proof here
    Harmonic $m$ lies at $R + \delta$, so by Theorem 1 it is in the samples at $\delta$ with the
    amplitude $|H(\delta)\,c_m| / 2 \ne 0$. No other harmonic $m'$ lands at $\pm\delta$:
    $m' f - q R = \pm\delta$ gives $R\,(m' - qm) = \delta\,(\pm m - m')$, and $\delta / R$ is irrational,
-   so $m' = \pm m$. ∎ (Lean: `image_unique`, `image_unique_neg`.)
+   so $m' = \pm m$. ∎ (Lean: `image_unique`, `image_unique_neg`; that such a
+   $\delta$ exists: `PolysatAnalysis.image_frequency_exists`.)
 
    The series of a Lipschitz detector such as `abs` converges absolutely (Bernstein), and for `abs`
    it is explicit: $|\cos t| = \frac{2}{\pi} + \frac{4}{\pi}\sum_{k \ge 1} \frac{(-1)^{k+1}}{4k^2 - 1}\cos 2kt$.

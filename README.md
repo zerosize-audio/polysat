@@ -185,7 +185,7 @@ A first version.
 - `tests/no_alloc.rs`: the audio path never touches the heap.
 - `examples/render.rs` runs a raw file through it, `examples/aliasing.rs` makes the measurements, and
   `examples/compare.rs` sets it against `tanh`.
-- `proofs/`: the Lean proofs and the Anneal specification and proof.
+- `proofs/`: the Lean proofs, those on Mathlib in `proofs/analysis`, and the Anneal specification and proof.
 
 ## Credits
 

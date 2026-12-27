@@ -34,5 +34,6 @@ the API.
   signal, with a polynomial for a detector. It keeps every input in range, and a signal driven 24 dB over
   the range aliases at -148 to -158 dB instead of -77 to -101 dB, at any drive. It has 48 samples less
   latency than the ceiling at 48 kHz. Off by default.
+- Lean proofs on Mathlib of the analysis behind section 11, in `proofs/analysis`.
 - `examples/compare.rs` sets polysat against `tanh`, `tanh` with ADAA and a hard clipper on the same
   filters.

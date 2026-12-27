@@ -4,6 +4,7 @@
 |---|---|---|---|
 | `PolysatProofs.lean` | the maths of `MATH_SPEC.md`, over the rationals | Lean 4.37.1, core library only | checks, no `sorry` |
 | `anneal/` | `src/verify_targets.rs`, the shipped Rust code | [Google Anneal](https://github.com/google/anneal) 0.2.0-alpha.19 | **written, not yet run** |
+| `analysis/PolysatAnalysis.lean` | the analysis behind section 11: the cosine, sampled exponentials, the corollary's frequency | Lean 4.37.1 with Mathlib 4.37.1 | checks, no `sorry` |
 
 ## The Lean proofs
 
@@ -57,6 +58,25 @@ that is 1 before the start and stays in [0, 1], which `release_nonneg` and `rele
 Every theorem depends on Lean's three standard axioms only (`propext`, `Classical.choice`,
 `Quot.sound`).
 
+## The analysis proofs
+
+```sh
+cd proofs/analysis
+lake exe cache get   # Mathlib's prebuilt files
+lake build
+```
+
+These need Mathlib, as the proofs of EXCO do. They were checked here by building the needed 4,360
+modules of Mathlib from source, which took about an hour on two cores; with the cache it is minutes.
+
+| Theorem | Says | `MATH_SPEC.md` |
+|---|---|---|
+| `cos_nat_mul_eq_cheb`, `cos_add_two` | `cos kt = T_k (cos t)` for the real cosine, from its addition theorem | section 11.2 |
+| `no_high_harmonic_is_polynomial` | Theorem 2, (a) ⇒ (b), in full: if `φ (A cos t)` is a sum of `cos kt` for `k ≤ N`, then on `[-A, A]` `φ` is a real polynomial of degree at most `N` | section 11.2 |
+| `image_same_samples` | the exponential of frequency `ν + R` has the same samples at the rate `R` as that of frequency `ν` | section 11.1 |
+| `samples_are_powers`, `cosine_is_two_exponentials` | the samples of an exponential are the powers `zⁿ`, and a cosine is half the sum of two exponentials | section 11.1 |
+| `image_frequency_exists` | the corollary's frequency: for a continuous `H` with `H 0 ≠ 0` there is a `δ ≠ 0` within `W`, with `H δ ≠ 0` and `δ / R` irrational, that keeps the sine below `B` | section 11.2 |
+
 ## The Anneal proof
 
 Anneal verifies the compiler's intermediate code (MIR) of `ceiling_delay`, which `Saturator::new`
@@ -105,14 +125,15 @@ A wrong guess cannot pass.
   test `the_ceiling_keeps_every_peak_in_range_while_the_settings_move`.
 - **The residue of a moving ceiling** (section 4) and of moving settings (section 6). The first is
   measured, not bounded. The second is not measured.
-- **The cosine itself.** Lean's core library has no cosine and no complex numbers. What is used of
-  them is proved for every commutative ring (`smoother_on_component_ring`, `cosine_is_chebyshev`),
-  and two facts are taken from outside: that the cosine satisfies
-  `cos (k+2)t = 2 cos t cos (k+1)t - cos kt`, and that a sampled sinusoid is a sum of two powers
-  `zⁿ`. `smoother_on_sum`, `power_band` and `no_high_harmonic_is_polynomial` are stated over the
-  rationals.
-- **Two steps of the corollary of section 11.2.** That a `δ` with `H(δ) ≠ 0` exists near 0 needs
-  the continuity of `H`, and `image_unique` treats frequencies as pairs in the span of `R` and `δ`,
-  which is what an irrational ratio means. Neither the continuity nor that reading is formalised.
+- **The two files are not one development.** `PolysatProofs.lean` proves Theorem 1's algebra over
+  the rationals and over any commutative ring, and `analysis/PolysatAnalysis.lean` proves that sampled
+  exponentials are such powers `zⁿ` in the complex numbers. Nothing instantiates the one with the
+  other; they meet in `MATH_SPEC.md`.
+- **The corollary of section 11.2 as one theorem.** Its pieces are proved: the frequency exists
+  (`image_frequency_exists`), the harmonic is heard there (`image_same_samples`), and no other
+  harmonic lands there (`image_unique`). That the detector has a harmonic above `N` to begin with,
+  and the assembly of the pieces, are on paper.
+- **Theorem 4.** That a polynomial bounded on the line is constant is classical and is not
+  formalised.
 - **The leveller's residue.** How fast the spectrum of its gain falls is measured (section 11.5).
 - **The Anneal proof**, until it is run.
