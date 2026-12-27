@@ -484,10 +484,10 @@ between the same halfband filters ([`docs/comparison.csv`](docs/comparison.csv),
 
 What the leveller has that $\tanh$ has not is a residue that does not depend on the drive. To be as
 clean at +24 dB as order 3 is at 4x, $\tanh$ needs 16x, at about 1.7 times the time per sample
-(about 850 ns against 500 ns here); at +36 dB it does not get there at 16x.
+(about 650 ns against 470 ns here, in runs that vary by a third on a shared machine); at +36 dB it does not get there at 16x.
 
 What it has not: at a drive where $\tanh$ is still clean, $\tanh$ is cheaper. At +12 dB and 8x it
-measures −160 dB in about 450 ns, where order 7 takes about 1100 ns for −158 dB. And the two do not
+measures −160 dB in about 400 ns, where order 7 takes about 900 ns for −158 dB. And the two do not
 sound alike. $\tanh$ distorts more the harder it is driven (distortion −12, −7 and −6 dB of the
 output at +12, +24 and +36 dB). The leveller holds the level at the curve, so the distortion stays
 where the order puts it (−12, −10 and −9 dB for orders 3, 7 and 15), whatever the drive.

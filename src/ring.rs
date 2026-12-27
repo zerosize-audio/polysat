@@ -17,7 +17,11 @@ impl<T: Copy> History<T> {
     pub(crate) fn push(&mut self, x: T) -> T {
         let old = std::mem::replace(&mut self.buf[self.pos], x);
         self.buf[self.pos + self.len] = x;
-        self.pos = (self.pos + 1) % self.len;
+        // `pos` is the number of pushes modulo `len`, kept without a division.
+        self.pos += 1;
+        if self.pos == self.len {
+            self.pos = 0;
+        }
         old
     }
 
