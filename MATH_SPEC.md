@@ -306,8 +306,8 @@ the spectrum of its gain falls, which is measured.
 
 ## 11. The leveller
 
-`Config::leveller_db` puts a second gain in front of the ceiling. This section says why the ceiling
-leaves a residue when it moves, proves which detectors cannot, and builds one.
+`Config::leveller_db` keeps the signal in range with a leveller in place of the ceiling. This section
+says why the ceiling leaves a residue when it moves, proves which detectors cannot, and builds one.
 
 Throughout, $R = M f_s$ is the top rate, and a signal $x_c(t)$ is a finite sum of sinusoids with
 frequencies up to $B$. Its samples are $x[n] = x_c(n/R)$. A *detector* is a function $\phi$ applied
@@ -420,7 +420,8 @@ $\theta$, at any level.
 $S \ge 0$. ∎ (Lean: `leveller_bound_always`, `leveller_pos`, `leveller_le_one`.)
 
 The sample's own power in the sum is what makes this hold without a hypothesis. Without it the
-bound needs the mean power over the window to be at least the power, which a click violates.
+bound needs the mean power over the window to be at least the power, which a click violates. With it
+the ceiling of section 4 has nothing left to do, and the leveller takes its place.
 
 **The detector has no image at 8x and 16x.** It is the polynomial $u^{2p}$, of degree 8. By the
 corollary it has none where $8B \le R/2$, which is the whole band $B = f_s/2$ at $M = 8$ and 16. At
@@ -442,7 +443,7 @@ gain beyond $(R - f_c)/d - B$ holds and is far from sharp (−96 dB where −245
 40 sines up to 18 kHz at 48 kHz, as in section 1, with the shipped filters; aliasing below 20 kHz
 against the signal, at a margin of 3 dB:
 
-| order | drive | ceiling alone | leveller, then ceiling |
+| order | drive | ceiling | leveller |
 |---|---|---|---|
 | 3 | +6 dB | −80.1 dB | −152.4 dB |
 | 3 | +24 dB | −76.9 dB | −147.8 dB |
@@ -462,11 +463,39 @@ drive. The leveller gave −130, −121 and −114 dB with a window of 2 ms, and
 with 8 ms. The ceiling behind it did not move. A shorter window is worse (0.5 ms: −114, −105,
 −95 dB), because the gain is then wider.
 
-### 11.6 What it costs, and what is known
+### 11.6 Against tanh
 
-Half the look-ahead more latency (44 samples at 44.1 kHz with 2 ms), a quarter to a half more time
-per sample, and level: the gain is lower by the margin and by what the window reads above a sine's
-mean, 3.6 dB on the drum loop. `auto_level` gives the level back.
+The same signal through $\tanh$, and through $\tanh$ with first-order antiderivative anti-aliasing,
+between the same halfband filters ([`docs/comparison.csv`](docs/comparison.csv), made by
+`cargo run --release --example compare`). Aliasing below 20 kHz:
+
+| | at 4x | at 8x | at 16x |
+|---|---|---|---|
+| $\tanh$, +12 dB | −126 dB | −160 dB | −160 dB |
+| $\tanh$ with ADAA, +12 dB | −153 dB | −160 dB | −160 dB |
+| $\tanh$, +24 dB | −56 dB | −93 dB | −146 dB |
+| $\tanh$ with ADAA, +24 dB | −80 dB | −123 dB | −147 dB |
+| $\tanh$, +36 dB | −33 dB | −47 dB | −69 dB |
+| $\tanh$ with ADAA, +36 dB | −56 dB | −77 dB | −106 dB |
+| leveller and curve, +6 to +36 dB | −148 dB (order 3) | −158 dB (order 7) | −155 dB (order 15) |
+
+What the leveller has that $\tanh$ has not is a residue that does not depend on the drive. To be as
+clean at +24 dB as order 3 is at 4x, $\tanh$ needs 16x, at about 1.7 times the time per sample
+(about 850 ns against 500 ns here); at +36 dB it does not get there at 16x.
+
+What it has not: at a drive where $\tanh$ is still clean, $\tanh$ is cheaper. At +12 dB and 8x it
+measures −160 dB in about 450 ns, where order 7 takes about 1100 ns for −158 dB. And the two do not
+sound alike. $\tanh$ distorts more the harder it is driven (distortion −12, −7 and −6 dB of the
+output at +12, +24 and +36 dB). The leveller holds the level at the curve, so the distortion stays
+where the order puts it (−12, −10 and −9 dB for orders 3, 7 and 15), whatever the drive.
+
+### 11.7 What it costs, and what is known
+
+Against the ceiling, the leveller is 44 to 48 samples *less* latency (113 against 161 samples at
+48 kHz and order 7), because its window is centred on the audio where the ceiling looks ahead by all
+of it. It takes about a quarter more time per sample, and it gives less level: the gain is lower by
+the margin and by what the window reads above a sine's mean. `auto_level` gives the level back. It
+has no release time: the window is its only time constant.
 
 Detectors made of a power and an average are old (the RMS detector is $p = 1$), and so is the mean
 of a high power as a smooth maximum. That a polynomial of degree $d$ widens a band by $d$ is

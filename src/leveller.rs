@@ -5,7 +5,7 @@
 //! and a sliding minimum. None of them is a polynomial, so their output has images around the
 //! multiples of the rate, and no filter at that rate removes those (Theorems 1 and 2): the
 //! residue of a moving ceiling. The leveller's detector is a polynomial, the eighth power. Its
-//! gain keeps every input below the threshold (Theorem 3), so the ceiling behind it stays at rest.
+//! gain keeps every input below the threshold (Theorem 3), so it takes the ceiling's place.
 
 use crate::{ceiling::BoxAverage, ring::History};
 
@@ -24,19 +24,21 @@ pub(crate) struct Leveller<const C: usize> {
 }
 
 impl<const C: usize> Leveller<C> {
-    /// How late the audio comes out, in samples: half the kernel.
+    /// The delay that centres the kernel on the audio, in samples: half its length.
     pub(crate) const fn delay(box_len: usize) -> usize {
         2 * (box_len - 1)
     }
 
     /// `margin_db` is how far below the threshold a loud sine is brought. Sounds with a higher
-    /// crest inside the window come closer to it.
-    pub(crate) fn new(box_len: usize, margin_db: f64) -> Self {
-        assert!(box_len >= 2, "the kernel has a length");
+    /// crest inside the window come closer to it. `delay` is how late the audio comes out, at
+    /// least [`Self::delay`]; the few samples more that make the latency whole leave the kernel
+    /// that much off centre.
+    pub(crate) fn new(box_len: usize, margin_db: f64, delay: usize) -> Self {
+        assert!(box_len >= 2 && delay >= Self::delay(box_len), "the delay covers half the kernel");
         Self {
             boxes: std::array::from_fn(|_| BoxAverage::filled(box_len, 0.0)),
-            delay: History::new(Self::delay(box_len), [0.0; C]),
-            powers: History::new(Self::delay(box_len), 0.0),
+            delay: History::new(delay, [0.0; C]),
+            powers: History::new(delay, 0.0),
             scale: 10_f64.powf(0.4 * margin_db) / SINE_POWER,
         }
     }
@@ -70,7 +72,7 @@ mod tests {
     #[test]
     fn a_loud_sine_lands_at_the_margin() {
         for level in [10.0, 1000.0] {
-            let mut leveller = Leveller::<1>::new(96, 3.0);
+            let mut leveller = Leveller::<1>::new(96, 3.0, 190);
             let peak = (0..20_000)
                 .map(|n| {
                     let (gain, [x]) = leveller.process([level * (0.37 * f64::from(n)).sin()], 1.0);
@@ -90,7 +92,7 @@ mod tests {
             seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
             (seed >> 11) as f64 / (1_u64 << 53) as f64
         };
-        let mut leveller = Leveller::<2>::new(48, 0.0);
+        let mut leveller = Leveller::<2>::new(48, 0.0, 97);
         for n in 0..200_000 {
             // Clicks in silence, bursts, and levels from 1e-6 to 1e6.
             let size = 10_f64.powf(12.0 * next() - 6.0);

@@ -153,9 +153,12 @@ signal: it is cleaner at low drive and gets worse without limit.
 
 The residue of a moving ceiling comes from its detector. `abs`, a maximum and a minimum are not polynomials,
 and only a polynomial detector has no images around the multiples of the rate, which no smoothing removes.
-`Config::leveller_db` puts a leveller in front of the ceiling: a gain made from the eighth power of the
-signal, which keeps every input in range, so the ceiling stays at rest. It costs half the look-ahead in
-latency and a quarter to a half more time, and it is off by default ([section 11](MATH_SPEC.md#11-the-leveller)).
+`Config::leveller_db` replaces the ceiling by a leveller: a gain made from the eighth power of the signal,
+which keeps every input in range. Its residue does not depend on the drive, where that of $\tanh$ grows
+with it: at 24 dB over, $\tanh$ needs 16x to be as clean as order 3 is at 4x, and at 36 dB over it is at
+−69 dB at 16x. The leveller has 48 samples less latency than the ceiling and takes about a quarter more
+time. It is off by default, and at a drive where $\tanh$ is still clean, $\tanh$ is cheaper
+([section 11](MATH_SPEC.md#11-the-leveller)).
 
 ## Status
 
@@ -174,13 +177,14 @@ A first version.
 - `src/lib.rs`: `Saturator`, `Stereo`, `MidSide`, `Config`, `Params`.
 - `src/curve.rs`: the curve and its orders.
 - `src/ceiling.rs`: the look-ahead ceiling.
-- `src/leveller.rs`: the leveller in front of the ceiling.
+- `src/leveller.rs`: the leveller, which can take the ceiling's place.
 - `src/level.rs`: the make-up gain.
 - `src/halfband.rs`: the 2x stages.
 - `src/verify_targets.rs`: the integer helper that Anneal takes.
 - `tests/properties.rs`: the claims of `MATH_SPEC.md` on the shipped code.
 - `tests/no_alloc.rs`: the audio path never touches the heap.
-- `examples/render.rs` runs a raw file through it, and `examples/aliasing.rs` makes the measurements.
+- `examples/render.rs` runs a raw file through it, `examples/aliasing.rs` makes the measurements, and
+  `examples/compare.rs` sets it against `tanh`.
 - `proofs/`: the Lean proofs and the Anneal specification and proof.
 
 ## Credits

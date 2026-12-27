@@ -436,8 +436,7 @@ fn levelled(order: Order) -> Config {
     Config { leveller_db: Some(3.0), ..config(order) }
 }
 
-/// Section 11: with a leveller in front, the ceiling stays at rest and a driven signal aliases no
-/// more than one inside the range does.
+/// Section 11: with a leveller in place of the ceiling, a driven signal aliases far less.
 #[test]
 fn a_leveller_keeps_a_driven_signal_from_aliasing() {
     let x = multisine(18_000.0);
@@ -462,7 +461,7 @@ fn a_leveller_far_below_the_range_only_delays() {
             let p = Params { odd: 0.0, drive_db: -60.0, cutoff_hz, ..Params::default() };
             let mut sat = Saturator::new(levelled(order), p);
             let latency = sat.latency();
-            assert!(latency > Saturator::new(config(order), p).latency());
+            assert!(latency < Saturator::new(config(order), p).latency());
             let y = steady_state(&mut sat, &x, 3);
             let (mut err, mut power) = (0.0, 0.0);
             for n in 0..N {
@@ -476,9 +475,9 @@ fn a_leveller_far_below_the_range_only_delays() {
     }
 }
 
-/// The ceiling behind the leveller still bounds every peak.
+/// Theorem 3: the leveller alone bounds every peak, with no margin.
 #[test]
-fn the_ceiling_behind_a_leveller_keeps_every_peak_in_range() {
+fn a_leveller_keeps_every_peak_in_range() {
     let mut next = noise(5);
     for order in ORDERS {
         let p = Params { drive_db: 30.0, even: 0.3, ..Params::default() };

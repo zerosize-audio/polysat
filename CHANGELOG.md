@@ -30,8 +30,9 @@ the API.
 - Lean proofs that the ceiling's queue gives the minimum of the last `D` release values, that its running
   sums are the sums of their windows, and that the ring returns the value stored `len` pushes ago, on
   models written from the code.
-- `Config::leveller_db` puts a leveller in front of the ceiling: a gain made from the mean eighth power of
-  the signal, with nothing in its path that depends on where the samples fall. Its gain keeps every
-  input in range, so the ceiling stays at rest, and a signal driven 24 dB over the range aliases at -148 to
-  -158 dB instead of -77 to -101 dB. It
-  adds half the look-ahead to the latency. Off by default.
+- `Config::leveller_db` replaces the ceiling by a leveller: a gain made from the eighth power of the
+  signal, with a polynomial for a detector. It keeps every input in range, and a signal driven 24 dB over
+  the range aliases at -148 to -158 dB instead of -77 to -101 dB, at any drive. It has 48 samples less
+  latency than the ceiling at 48 kHz. Off by default.
+- `examples/compare.rs` sets polysat against `tanh`, `tanh` with ADAA and a hard clipper on the same
+  filters.
