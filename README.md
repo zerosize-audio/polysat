@@ -1,3 +1,5 @@
+![polysat: Alias-Free Polynomial Saturator. The title beside an abstract painting in orange, violet and blue](docs/banner.jpg)
+
 # polysat
 
 [![CI](https://github.com/zerosize-audio/polysat/actions/workflows/ci.yml/badge.svg)](https://github.com/zerosize-audio/polysat/actions/workflows/ci.yml)
@@ -171,6 +173,10 @@ A first version.
 - `tests/no_alloc.rs`: the audio path never touches the heap.
 - `examples/render.rs` runs a raw file through it, and `examples/aliasing.rs` makes the measurements.
 - `proofs/`: the Lean proofs and the Anneal specification and proof.
+
+## Credits
+
+The painting on the banner and the social card is by **Anatoliy Griaznov**.
 
 ## License
 
