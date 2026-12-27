@@ -279,13 +279,15 @@ badly as $\tanh$ once the signal is 6 dB over (−106 dB against −102 dB at 4x
 - the arithmetic of the band limit of section 1: $M f_s - (2M-1)B \ge f_s/2$ for $B \le f_s/2$;
 - that the blend $T$ of section 2 is monotonic if $F_n$ is, and that the bias keeps the signal in
   $[-1, 1]$;
+- that the queue, the running sums and the ring of the ceiling, as models written from the code,
+  compute the hold and the means of section 4;
 - that the ceiling's delay is the smallest that is long enough and makes the latency of section 5 a
   whole number.
 
 The last is also specified for Google Anneal on the compiled code of `ceiling_delay`. That proof is
 written and has not been run.
 
-Not proved: anything about `f64` rounding; that `Ceiling::process` computes the five steps (the
-sliding minimum and the running sums); that $F_n$ is monotonic; the band limit as a statement about
+Not proved: anything about `f64` rounding; that the Lean models of the queue, the running sums and the
+ring are the compiled code; that $F_n$ is monotonic; the band limit as a statement about
 signals, with the shipped filters; and the residue of a moving ceiling (section 4), which is
 measured, not bounded.

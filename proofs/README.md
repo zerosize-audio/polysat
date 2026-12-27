@@ -22,6 +22,10 @@ It takes a few seconds. There is no Mathlib, so there is nothing to download but
 | `need_mul_le`, `need_nonneg`, `need_le_one` | the needed gain, as the code computes it, times the level is at most θ, and lies in [0, 1] | section 4, step 2 |
 | `release_le`, `release_nonneg`, `release_le_one` | the release, as the code computes it, never exceeds the need, and stays in [0, 1] | section 4, step 3 |
 | `vertex_ge` | the vertex of the parabola is not below the peak sample | section 4, step 1 |
+| `floor_le`, `floor_attained` | the front of the queue is the least of the last `D` release values | section 4, step 4 |
+| `hold_of_queue` | that front is a held value as `ceiling_bound` asks for | section 4, step 4 |
+| `sumRun_eq`, `boxSum_ones` | the running sum is the sum of the window, however often it is computed afresh, from the state after `new` | section 4, step 5 |
+| `ring_old`, `ring_fill` | a push returns the value stored `len` pushes ago, and the fill before that | section 4 |
 | `ceilingDelay_spec` | the delay is the smallest that is long enough and makes the latency a whole number | section 5 |
 | `fold_floor`, `fold_floor_exact` | degree `2M - 1` at `M` times the rate folds nothing below `fs / 2` | section 1 |
 | `blend_mono` | the blend of a line and a monotonic curve is monotonic | section 2 |
@@ -32,6 +36,12 @@ the last sample, the need times the level is at most the θ of that sample, the 
 value is non-negative and at most each of the last `D` releases, and `4K ≤ D + 3`. The lemmas on
 `need`, `release` and `vertex_ge` discharge the second, third and part of the first for the formulas
 in `src/ceiling.rs`.
+
+The hold and the means are no longer taken on trust. `Queue` models the queue of the sliding minimum
+front first, with the two `while` loops of `Ceiling::process` as `popBack` and `popFront`.
+`hold_of_queue` shows that its front satisfies the fourth hypothesis of `ceiling_bound` for a release
+that is 1 before the start and stays in [0, 1], which `release_nonneg` and `release_le_one` give.
+`sumRun_eq` shows that the sum a moving average keeps is `boxSum`, so what it returns is `box`.
 
 Every theorem depends on Lean's three standard axioms only (`propext`, `Classical.choice`,
 `Quot.sound`).
@@ -67,9 +77,10 @@ A wrong guess cannot pass.
 - **Floating point.** The Lean proofs are over the rationals. `f64` rounds, so the bound of the
   ceiling holds for the shipped code up to rounding; the test
   `the_ceiling_keeps_every_peak_in_range` covers that, and `Curve::eval` clamps its argument.
-- **That `Ceiling::process` is the five steps.** The hold is a sliding minimum kept in a queue, and
-  the moving averages keep running sums. That these compute the `m` and the means of the proof is
-  read off the code, not proved.
+- **That the models are the code.** `popBack`, `popFront`, `sumRun` and `ringRun` are written in
+  Lean from the queue, the running sum and the ring of `src/ceiling.rs` and `src/ring.rs`, statement
+  by statement. Lean checks the models, not the compiled Rust. The ring's second, mirrored half,
+  which gives `window` its contiguous slice, is not modelled, and neither is the room of the queue.
 - **The level away from a peak.** `vertex_ge` covers the branch that uses the parabola. In the
   other branch the level is the size of the last sample itself.
 - **That the curve is monotonic.** `blend_mono` assumes it of `F`. It follows from the slope

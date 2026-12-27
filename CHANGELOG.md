@@ -27,3 +27,6 @@ the API.
   that moves, and of the arithmetic of the band limit, the bias and the ceiling's delay.
 - `verify_targets::ceiling_delay`, with an Anneal specification and proof that have not been run yet.
 - `examples/aliasing.rs` makes `docs/aliasing_by_order.csv`.
+- Lean proofs that the ceiling's queue gives the minimum of the last `D` release values, that its running
+  sums are the sums of their windows, and that the ring returns the value stored `len` pushes ago, on
+  models written from the code.
