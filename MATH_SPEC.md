@@ -504,8 +504,14 @@ Detectors made of a power and an average are old (the RMS detector is $p = 1$), 
 of a high power as a smooth maximum. That a polynomial of degree $d$ widens a band by $d$ is
 textbook, and the 2K−1 rule with the remark that a limiter in front of a polynomial fixes its range
 was made on the KVR forum in 2008 (mystran, "Polynomial shapers and oversampling insanity"). The
-argument of Theorem 2 is the classical change of variable $u = \cos t$. What we did not find stated
-elsewhere is its use here: that every non-polynomial detector aliases in the control path whatever
-the smoother, with Theorem 1 as the exact amount, and the bounded gain of Theorem 3 built on a
-polynomial one. A search of the literature and of patents on limiters was done in an afternoon and
-is not exhaustive.
+argument of Theorem 2 is the classical change of variable $u = \cos t$. That limiters and compressors alias through their detector is known too. P. H. Kraght, "Aliasing in
+Digital Clippers and Compressors" (AES Convention 109, 2000) discusses the origin of that aliasing
+and names soft limiting, a longer detector time constant and higher-order detectors as remedies.
+J. Sierra, "Is oversampling always the solution? Alternative strategies to minimize aliasing in
+dynamic processors" (AES, 2023) measures it. Detectors that square the signal and filter it are in
+patents (for example US 6757396). We have read the abstracts of the two papers, not the papers.
+
+So the observation of section 11.1 is not new. What we did not find stated is the characterisation:
+that a detector is free of images exactly when it is a polynomial, with the exact amount for any
+other (Theorem 1), and the bounded gain of Theorem 3 built on a polynomial one, with their proofs
+checked by machine. The search was a few hours and is not exhaustive.
