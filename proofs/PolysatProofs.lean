@@ -748,7 +748,7 @@ theorem IsPoly.succ {n : Nat} {F : Rat → Rat} (hF : IsPoly n F) : IsPoly (n + 
   refine ⟨fun j => if j < n then p j else 0, fun u => ?_⟩
   rw [hp u]
   unfold poly
-  simp only [fsum, Nat.lt_irrefl, if_false, Rat.zero_mul, Rat.add_zero]
+  simp only [fsum, Nat.lt_irrefl, ite_false, Rat.zero_mul, Rat.add_zero]
   exact fsum_congr n (fun k hk => by simp [hk])
 
 theorem IsPoly.mono {n m : Nat} {F : Rat → Rat} (hF : IsPoly n F) : ∀ d, n + d = m → IsPoly m F
