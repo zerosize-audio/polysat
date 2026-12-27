@@ -431,3 +431,69 @@ fn a_loud_side_does_not_move_the_stereo_image() {
         assert!(stereo.ceiling_db() < -10.0 && stereo.peak() <= 1.0 + 1e-12);
     }
 }
+
+fn levelled(order: Order) -> Config {
+    Config { leveller_db: Some(3.0), ..config(order) }
+}
+
+/// Section 11: with a leveller in front, the ceiling stays at rest and a driven signal aliases no
+/// more than one inside the range does.
+#[test]
+fn a_leveller_keeps_a_driven_signal_from_aliasing() {
+    let x = multisine(18_000.0);
+    for order in ORDERS {
+        for drive_db in [6.0, 24.0] {
+            let p = Params { drive_db, ..Params::default() };
+            let with = alias_db(&steady_state(&mut Saturator::new(levelled(order), p), &x, 4));
+            let without = alias_db(&steady_state(&mut Saturator::new(config(order), p), &x, 4));
+            assert!(with < -140.0, "{order:?} at {drive_db} dB: aliasing at {with:.1} dB");
+            assert!(with < without - 30.0, "{order:?} at {drive_db} dB: {with:.1} against {without:.1} dB");
+        }
+    }
+}
+
+/// The leveller's delay is part of the latency: far below the range, where its gain is 1, a
+/// straight curve is a pure delay, with or without a crossover.
+#[test]
+fn a_leveller_far_below_the_range_only_delays() {
+    let x = multisine(15_000.0);
+    for order in ORDERS {
+        for cutoff_hz in [0.0, 300.0] {
+            let p = Params { odd: 0.0, drive_db: -60.0, cutoff_hz, ..Params::default() };
+            let mut sat = Saturator::new(levelled(order), p);
+            let latency = sat.latency();
+            assert!(latency > Saturator::new(config(order), p).latency());
+            let y = steady_state(&mut sat, &x, 3);
+            let (mut err, mut power) = (0.0, 0.0);
+            for n in 0..N {
+                let want = x[(n + N - latency % N) % N];
+                err += (y[n] - want).powi(2);
+                power += want * want;
+            }
+            let db = 10.0 * (err / power).log10();
+            assert!(db < -100.0, "{order:?}, cutoff {cutoff_hz}: differs from a delay by {db:.1} dB");
+        }
+    }
+}
+
+/// The ceiling behind the leveller still bounds every peak.
+#[test]
+fn the_ceiling_behind_a_leveller_keeps_every_peak_in_range() {
+    let mut next = noise(5);
+    for order in ORDERS {
+        let p = Params { drive_db: 30.0, even: 0.3, ..Params::default() };
+        let mut sat = Saturator::new(Config { leveller_db: Some(0.0), ..config(order) }, p);
+        for n in 0..40_000 {
+            // Bursts, clicks and silence: what a mean over a window reads too low.
+            let x = if n % 977 < 3 {
+                1.0
+            } else if n % 5000 < 2500 {
+                0.2 * (2.0 * next() - 1.0)
+            } else {
+                0.0
+            };
+            sat.process(x);
+        }
+        assert!(sat.peak() <= 1.0 + 1e-12, "{order:?}: peak {}", sat.peak());
+    }
+}

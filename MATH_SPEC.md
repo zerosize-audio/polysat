@@ -267,6 +267,11 @@ about 750 ns, and the poles found from samples were wrong (−32 to −54 dB aga
 oversampling). It remains exact and cheap where the input is a known analytic signal, such as an
 oscillator's sine.
 
+**A band-limited kernel for the ceiling's gain.** A Dolph-Chebyshev kernel of the same length as the
+four moving averages, 140 dB down beyond 2.7 kHz, in their place. It cost one multiplication per tap
+(5 µs per sample at order 7) and the residue did not move by 0.1 dB, at any order or drive. Section 11
+says why, and what was done instead.
+
 **A degree-7 curve alone.** Without the ceiling, a curve clamped at the top of its range aliases as
 badly as $\tanh$ once the signal is 6 dB over (−106 dB against −102 dB at 4x).
 
@@ -281,6 +286,9 @@ badly as $\tanh$ once the signal is 6 dB over (−106 dB against −102 dB at 4x
   $[-1, 1]$;
 - that the queue, the running sums and the ring of the ceiling, as models written from the code,
   compute the hold and the means of section 4;
+- for the leveller of section 11: Theorem 3, that its gain is above 0, at most 1, and keeps every
+  input below $\theta$; that a filtered power is at least the power under a dominating kernel; and the
+  arithmetic of the two fold budgets;
 - that the ceiling's delay is the smallest that is long enough and makes the latency of section 5 a
   whole number.
 
@@ -289,5 +297,151 @@ written and has not been run.
 
 Not proved: anything about `f64` rounding; that the Lean models of the queue, the running sums and the
 ring are the compiled code; that $F_n$ is monotonic; the band limit as a statement about
-signals, with the shipped filters; and the residue of a moving ceiling (section 4), which is
-measured, not bounded.
+signals, with the shipped filters; the residue of a moving ceiling (section 4), which is
+measured, not bounded; and, for the leveller, Theorems 1 and 2 of section 11, which are proved there on paper, and how fast
+the spectrum of its gain falls, which is measured.
+
+## 11. The leveller
+
+`Config::leveller_db` puts a second gain in front of the ceiling. This section says why the ceiling
+leaves a residue when it moves, proves which detectors cannot, and builds one.
+
+Throughout, $R = M f_s$ is the top rate, and a signal $x_c(t)$ is a finite sum of sinusoids with
+frequencies up to $B$. Its samples are $x[n] = x_c(n/R)$. A *detector* is a function $\phi$ applied
+to each sample, and a *smoother* is a filter $h$ on the result, with the frequency response
+$H(\nu) = \sum_k h[k]\,e^{-2\pi i \nu k / R}$, which has the period $R$. Together they give the control
+signal $c[n] = \sum_k h[k]\,\phi(x[n-k])$ that a gain is made from.
+
+### 11.1 Images pass the smoother
+
+**Theorem 1.** Write the detector's output in continuous time as a sum of exponentials,
+$\phi(x_c(t)) = \sum_m D_m\,e^{2\pi i \nu_m t}$ with $\sum |D_m| < \infty$. Then
+
+$$c[n] = \sum_m H(\nu_m)\,D_m\,e^{2\pi i \nu_m n / R}.$$
+
+A component at $\nu_m$ is heard in the samples at $\nu_m - qR$, the nearest image, and its gain is
+$H(\nu_m) = H(\nu_m - qR)$: the gain that the smoother has *there*, in its pass band, not the gain
+that a continuous-time filter would have at $\nu_m$.
+
+*Proof.* $c[n] = \sum_k h[k] \sum_m D_m e^{2\pi i \nu_m (n-k)/R}
+= \sum_m D_m e^{2\pi i \nu_m n/R} \sum_k h[k] e^{-2\pi i \nu_m k/R}$, and the sums may be exchanged
+because both converge absolutely. $H$ has the period $R$. ∎
+
+So a smoother at the rate $R$ cannot remove what the detector puts near a multiple of $R$. This is
+why a Dolph-Chebyshev kernel in the ceiling changed nothing (section 9).
+
+*Checked.* A 12.03 kHz sine at 384 kHz through $\phi = |\cdot|$ and four moving averages of 2 ms.
+The harmonics $2k$ of $|\sin|$ have the amplitude $4 / (\pi(4k^2-1))$; the theorem folds each and
+weighs it with $H$. Predicted aliased control: −77.9 dB. Measured: −77.9 dB. With the Chebyshev
+kernel: −72.3 dB predicted and measured. With $\phi(u) = u^8$: −274 dB, the floor
+([`docs/detector_theorem_check.csv`](docs/detector_theorem_check.csv)).
+
+### 11.2 Only a polynomial detects without images
+
+**Theorem 2.** Let $\phi$ be continuous on $[-A_0, A_0]$ and $N \ge 0$. These are equivalent:
+
+- (a) for every $A \le A_0$, $\phi(A\cos t)$ has no harmonic above the $N$-th;
+- (b) $\phi$ is a polynomial of degree at most $N$ on $[-A_0, A_0]$.
+
+*Proof.* (b) ⇒ (a): $\cos^k t$ has no harmonic above the $k$-th. (a) ⇒ (b): fix $A$ and let
+$\psi(u) = \phi(Au)$ on $[-1, 1]$. $\psi(\cos t)$ is continuous, even and periodic, so it has a
+cosine series $\sum_k c_k \cos kt$, and $\cos kt = T_k(\cos t)$ with the Chebyshev polynomial $T_k$.
+By (a), $c_k = 0$ for $k > N$. A continuous function with finitely many non-zero Fourier coefficients
+equals that finite sum (Fejér), so $\psi(u) = \sum_{k \le N} c_k T_k(u)$ on $[-1, 1]$: $\phi$ is a
+polynomial of degree at most $N$ on $[-A, A]$. For $A = A_0$ this is (b). ∎
+
+**Corollary (the dichotomy).**
+
+1. *A polynomial detector of degree $d$ has no image where $dB \le R/2$,* and for $dB > R/2$ its images
+   lie at $R - dB$ or above in the samples, where they meet the gain $H$ has there. For any
+   sum of sinusoids up to $B$, $\phi(x_c)$ has frequencies up to $dB$ only; apply Theorem 1.
+2. *Every other detector has images that no smoother removes.* Let $\phi$ be continuous and not a
+   polynomial on $[-A_0, A_0]$, let $B > 0$, $W > 0$, and let $H$ be continuous with $H(0) \ne 0$.
+   Then there is a sine $A\cos(2\pi f t)$ with $A \le A_0$ and $f \le B$ whose control signal has
+   a component at a frequency $\delta$, $0 < |\delta| \le W$, that is not a harmonic of $f$.
+
+   *Proof.* By Theorem 2 there is an $A \le A_0$ for which $\phi(A \cos t)$ has non-zero harmonics
+   $D_m$ of arbitrarily high order. Take one with $m > R/B$. Take $\delta \ne 0$ with $|\delta| \le W$,
+   $H(\delta) \ne 0$, $\delta / R$ irrational and $(R + \delta)/m \le B$, and let $f = (R+\delta)/m$.
+   Harmonic $m$ lies at $R + \delta$, so by Theorem 1 it is in the samples at $\delta$ with the
+   amplitude $|H(\delta)\,D_m| \ne 0$. No other harmonic $m'$ lands there: $m' f - q R = \delta$ gives
+   $R\,(m' - qm) = \delta\,(m - m')$, and $\delta / R$ is irrational, so $m' = m$. ∎
+
+`abs`, a maximum, a minimum, a division by the level and a comparison with a threshold are not
+polynomials. So every peak detector made of them aliases in its control path at every rate, and
+smoothing does not help. That is the residue of section 4.
+
+### 11.3 A detector that is a polynomial, and a gain that bounds every input
+
+With $p = 4$, a positive kernel $K$ of sum 1 (four moving averages, $4L-3$ samples long, delay
+$\Delta = 2(L-1)$), a threshold $\theta$ and a constant $c$, let $u[n] = (x[n]/\theta)^{2p}$ and
+
+$$g[n] = \Big(1 + u[n - \Delta] + c \sum_k K[k]\,u[n-k]\Big)^{-1/2p},\qquad y[n] = g[n]\;x[n - \Delta].$$
+
+For several channels the powers are added. $c = 10^{2p\mu/20}\cdot\frac{128}{35}$, where $\mu$ is the
+margin in dB and $\frac{35}{128}$ is the mean of $\sin^8$: a loud sine comes out $\mu$ dB below
+$\theta$, at any level.
+
+**Theorem 3.** For every input, $0 < g[n] \le 1$ and $|y[n]| < \theta$.
+
+*Proof.* $(y/\theta)^{2p} = u[n-\Delta]\,g^{2p} = u[n-\Delta] / (1 + u[n-\Delta] + cS)$ with
+$S \ge 0$. ∎ (Lean: `leveller_bound_always`, `leveller_pos`, `leveller_le_one`.)
+
+The sample's own power in the sum is what makes this hold without a hypothesis. Without it the
+bound needs the mean power over the window to be at least the power, which a click violates.
+
+**The detector has no image at 8x and 16x.** It is the polynomial $u^{2p}$, of degree 8. By the
+corollary it has none where $8B \le R/2$, which is the whole band $B = f_s/2$ at $M = 8$ and 16. At
+4x it holds up to $f_s/4$. Above that the images of the mean are at $R - 8B$ or higher, where four
+averages of 2 ms are more than 140 dB down, but the sample's own power is not filtered, and the
+residue at order 3 is higher for it (table below).
+
+### 11.4 What is not proved
+
+The gain is not band-limited. It is an analytic function of band-limited signals, so the spectrum of
+$y$ falls quickly and does not end, as that of $\tanh$ does not. What folds below 20 kHz is what the
+curve's output still holds beyond $R - 20\,\text{kHz}$. The difference from $\tanh$ is that the fast
+part of the gain, the sample's own power, is small against the mean except on a peak far above it,
+so the spectrum falls fast at any drive. That is measured, not proved. A bound from the part of the
+gain beyond $(R - f_c)/d - B$ holds and is far from sharp (−96 dB where −245 dB was measured).
+
+### 11.5 Measured
+
+40 sines up to 18 kHz at 48 kHz, as in section 1, with the shipped filters; aliasing below 20 kHz
+against the signal, at a margin of 3 dB:
+
+| order | drive | ceiling alone | leveller, then ceiling |
+|---|---|---|---|
+| 3 | +6 dB | −80.1 dB | −152.4 dB |
+| 3 | +24 dB | −76.9 dB | −147.8 dB |
+| 7 | +6 dB | −98.9 dB | −158.0 dB |
+| 7 | +24 dB | −91.4 dB | −157.7 dB |
+| 15 | +6 dB | −114.2 dB | −154.7 dB |
+| 15 | +24 dB | −101.0 dB | −154.5 dB |
+
+([`docs/aliasing_with_leveller.csv`](docs/aliasing_with_leveller.csv), made by
+`cargo run --release --example aliasing 3`.) Inside the range both give −166 to −177 dB, which is
+the floor of the filters.
+
+On a drum loop with content up to 22 kHz, at order 7, a prototype with ideal resampling and without
+the sample's own power in the sum was run at 8x and at 32x, and the difference below 20 kHz taken as
+the aliasing of the 8x run. The ceiling alone gave −94, −90 and −81 dB at +6, +12 and +24 dB of
+drive. The leveller gave −130, −121 and −114 dB with a window of 2 ms, and −143, −138 and −138 dB
+with 8 ms. The ceiling behind it did not move. A shorter window is worse (0.5 ms: −114, −105,
+−95 dB), because the gain is then wider.
+
+### 11.6 What it costs, and what is known
+
+Half the look-ahead more latency (44 samples at 44.1 kHz with 2 ms), a quarter to a half more time
+per sample, and level: the gain is lower by the margin and by what the window reads above a sine's
+mean, 3.6 dB on the drum loop. `auto_level` gives the level back.
+
+Detectors made of a power and an average are old (the RMS detector is $p = 1$), and so is the mean
+of a high power as a smooth maximum. That a polynomial of degree $d$ widens a band by $d$ is
+textbook, and the 2K−1 rule with the remark that a limiter in front of a polynomial fixes its range
+was made on the KVR forum in 2008 (mystran, "Polynomial shapers and oversampling insanity"). The
+argument of Theorem 2 is the classical one for Chebyshev series. What we did not find stated
+elsewhere is its use here: that every non-polynomial detector aliases in the control path whatever
+the smoother, with Theorem 1 as the exact amount, and the bounded gain of Theorem 3 built on a
+polynomial one. A search of the literature and of patents on limiters was done in an afternoon and
+is not exhaustive.

@@ -533,6 +533,105 @@ theorem ring_fill {α : Type} (len : Nat) (fill : α) (x : Nat → α) :
     · next heq => rw [Nat.mod_eq_of_lt (by omega)] at heq; omega
     · exact ring_fill len fill x n s (by omega) hl
 
+/-! ## The leveller (`MATH_SPEC.md`, section 11)
+
+A gain made from an even power of the signal and a positive kernel, with nothing in its path that
+depends on where the samples fall. -/
+
+/-- `Σ_{k < n} φ k · f (t - k)`: a kernel applied to `f` at time `t`. -/
+def kernelSum (φ : Nat → Rat) (f : Int → Rat) (t : Int) : Nat → Rat
+  | 0 => 0
+  | n + 1 => kernelSum φ f t n + φ n * f (t - n)
+
+/-- A larger kernel gives a larger sum on a signal that is not negative. -/
+theorem kernelSum_mono {φ ψ : Nat → Rat} {f : Int → Rat} {t : Int}
+    (hf : ∀ k : Nat, 0 ≤ f (t - k)) (h : ∀ k, φ k ≤ ψ k) :
+    ∀ n, kernelSum φ f t n ≤ kernelSum ψ f t n
+  | 0 => Rat.le_refl
+  | n + 1 => by
+    have ih := kernelSum_mono hf h n
+    have h1 : φ n * f (t - n) ≤ ψ n * f (t - n) := mul_le_mul_right' (h n) (hf n)
+    simp only [kernelSum]
+    grind
+
+theorem kernelSum_scale (c : Rat) (K : Nat → Rat) (f : Int → Rat) (t : Int) :
+    ∀ n, kernelSum (fun k => c * K k) f t n = c * kernelSum K f t n
+  | 0 => by simp [kernelSum]
+  | n + 1 => by
+    have ih := kernelSum_scale c K f t n
+    simp only [kernelSum, ih]
+    grind
+
+/-- **The majorant.** Let `f` be a power `x^(2p)` of a band-limited signal: it is not negative,
+and some kernel `φ` reproduces it, `f t = Σ φ k · f (t - k)`, because `f` is band-limited too. If
+`c` times a kernel `K` is at least `φ` everywhere, then `c · (K * f)` is at least `f`: a filtered
+power that is never below the power itself. -/
+theorem majorant {φ K : Nat → Rat} {c : Rat} {f : Int → Rat} {t : Int} {n : Nat}
+    (hf : ∀ k : Nat, 0 ≤ f (t - k)) (reproduces : f t = kernelSum φ f t n)
+    (dominates : ∀ k, φ k ≤ c * K k) : f t ≤ c * kernelSum K f t n := by
+  rw [reproduces, ← kernelSum_scale]
+  exact kernelSum_mono hf dominates n
+
+/-- **The bound of the leveller**, in the `2p`-th powers. With `G = g^(2p)`, `X = x^(2p)` and
+`s` the scaled, filtered power: if `G (1 + s) = 1` and `X ≤ s`, then `G X < 1`, so `|g x| < 1`. -/
+theorem leveller_bound {G X s : Rat} (hG : G * (1 + s) = 1) (hX : X ≤ s) (hX0 : 0 ≤ X) :
+    G * X < 1 := by
+  have hs : 0 < 1 + s := by grind
+  have hpos : 0 < G := by
+    apply Rat.not_le.mp
+    intro hle
+    have := mul_le_mul_right' hle (Rat.le_of_lt hs)
+    grind
+  have h1 : G * X ≤ G * s := mul_le_mul_left' hX (Rat.le_of_lt hpos)
+  grind
+
+/-- **The bound of the leveller, for every input.** The shipped gain has the sample's own power
+`X` in its sum: `G (1 + X + S) = 1` with `G = g^(2p)`, `X = x^(2p)` and `S ≥ 0` the scaled mean
+power. Then `G X < 1`, so `|g x| < 1`, with no hypothesis on the signal. -/
+theorem leveller_bound_always {G X S : Rat} (hG : G * (1 + X + S) = 1) (hX : 0 ≤ X) (hS : 0 ≤ S) :
+    G * X < 1 :=
+  leveller_bound (s := X + S) (by rw [← hG]; grind) (by grind) hX
+
+/-- And it stays above zero, so the signal is never cut off: `0 < g^(2p)`. -/
+theorem leveller_pos {G X S : Rat} (hG : G * (1 + X + S) = 1) (hX : 0 ≤ X) (hS : 0 ≤ S) : 0 < G := by
+  have hs : 0 < 1 + X + S := by grind
+  apply Rat.not_le.mp
+  intro hle
+  have := mul_le_mul_right' hle (Rat.le_of_lt hs)
+  grind
+
+/-- The mean power of the leveller is not negative: a positive kernel on a signal that is not
+negative. With `leveller_bound_always` this covers the shipped sum, for any kernel length. -/
+theorem kernelSum_nonneg {K : Nat → Rat} {f : Int → Rat} {t : Int}
+    (hK : ∀ k, 0 ≤ K k) (hf : ∀ k : Nat, 0 ≤ f (t - k)) : ∀ n, 0 ≤ kernelSum K f t n
+  | 0 => Rat.le_refl
+  | n + 1 => by
+    have ih := kernelSum_nonneg hK hf n
+    have := Rat.mul_nonneg (hK n) (hf n)
+    simp only [kernelSum]
+    grind
+
+/-- The leveller never raises the level: `g^(2p) ≤ 1`. -/
+theorem leveller_le_one {G s : Rat} (hG : G * (1 + s) = 1) (hs : 0 ≤ s) : G ≤ 1 := by
+  have hpos : 0 ≤ G := by
+    apply Rat.not_lt.mp
+    intro hlt
+    have h1 : 0 < 1 + s := by grind
+    have := mul_le_mul_right' (Rat.le_of_lt hlt) (Rat.le_of_lt h1)
+    grind
+  have := Rat.mul_nonneg hpos hs
+  grind
+
+/-- The power `x^(2p)` of a signal band-limited to `B`, taken at `M` times the rate `fs`, folds
+nothing into the band `W` of the kernel if `2p B ≤ M fs - W`. -/
+theorem power_fold {M fs B W p2 f : Rat} (budget : p2 * B ≤ M * fs - W) (hf : f ≤ p2 * B) :
+    W ≤ M * fs - f := by grind
+
+/-- The curve of degree `d` on a signal of band `B` times a gain of band `Wg` folds nothing
+below `fc` if `d (B + Wg) ≤ M fs - fc`. -/
+theorem curve_fold {M fs B Wg d fc f : Rat} (budget : d * (B + Wg) ≤ M * fs - fc)
+    (hf : f ≤ d * (B + Wg)) : fc ≤ M * fs - f := by grind
+
 /-! ## The ceiling's delay (`ceiling_delay` in `src/verify_targets.rs`) -/
 
 /-- The delay as the code computes it; `ratio - 1` is the code's `mask`, and `% ratio` its `& mask`. -/

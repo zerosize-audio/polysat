@@ -34,6 +34,7 @@ mod ceiling;
 mod curve;
 mod halfband;
 mod level;
+mod leveller;
 mod ring;
 pub mod verify_targets;
 
@@ -42,6 +43,7 @@ pub use curve::{Curve, Order};
 use ceiling::Ceiling;
 use halfband::{Down2, STAGES, Up2};
 use level::Follower;
+use leveller::Leveller;
 use ring::History;
 use std::f64::consts::TAU;
 
@@ -57,6 +59,12 @@ pub struct Config {
     pub lookahead_ms: f64,
     /// How long a change of [`Params`] takes to arrive. 0 changes them at once.
     pub smoothing_ms: f64,
+    /// `Some(margin)` puts a leveller in front of the ceiling. It brings a loud sine `margin` dB
+    /// below the top of the curve's range, with a gain that does not depend on where the samples
+    /// fall, so the ceiling stays at rest and adds no residue (`MATH_SPEC.md`, section 11). 3 dB
+    /// suits most sounds. It adds half the look-ahead to the latency. `None` leaves the ceiling
+    /// alone.
+    pub leveller_db: Option<f64>,
 }
 
 /// The lengths that follow from a [`Config`].
@@ -67,6 +75,8 @@ struct Layout {
     box_len: usize,
     /// The ceiling's delay, at the top rate.
     delay: usize,
+    /// The leveller's delay, at the top rate. 0 without one.
+    ahead: usize,
     latency: usize,
 }
 
@@ -74,7 +84,7 @@ impl Config {
     /// Order 7, a look-ahead of 2 ms, and 20 ms for a change of the settings.
     #[must_use]
     pub const fn new(sample_rate: f64) -> Self {
-        Self { sample_rate, order: Order::Seven, lookahead_ms: 2.0, smoothing_ms: 20.0 }
+        Self { sample_rate, order: Order::Seven, lookahead_ms: 2.0, smoothing_ms: 20.0, leveller_db: None }
     }
 
     /// The delay from input to output, in samples, of every saturator made from this.
@@ -106,9 +116,10 @@ impl Config {
             if self.lookahead_ms.is_finite() { self.lookahead_ms.clamp(0.0, 100.0) } else { 2.0 };
         let box_len = (lookahead_ms * 0.25e-3 * top_rate).round().max(2.0) as usize;
         let fractional = halfband::fractional_delay(stages);
-        let delay = verify_targets::ceiling_delay(4 * box_len - 2, fractional, ratio - 1);
-        let latency = halfband::base_delay() + (delay + fractional) / ratio;
-        Layout { stages, top_rate, box_len, delay, latency }
+        let ahead = if self.leveller_db.is_some() { Leveller::<1>::delay(box_len) } else { 0 };
+        let both = verify_targets::ceiling_delay(4 * box_len - 2 + ahead, fractional, ratio - 1);
+        let latency = halfband::base_delay() + (both + fractional) / ratio;
+        Layout { stages, top_rate, box_len, delay: both - ahead, ahead, latency }
     }
 
     /// The length of a change of the settings, in samples at `rate`.
@@ -258,6 +269,11 @@ struct Core<const C: usize> {
     inv_drive: f64,
     /// The top of the curve's range at the previous sample.
     range: f64,
+    leveller: Option<Leveller<C>>,
+    /// `1 / drive` and the bias, delayed as the leveller delays the audio.
+    early: Option<History<[f64; 2]>>,
+    /// The leveller's gain, delayed as the ceiling delays the audio.
+    levelled: Option<History<f64>>,
     ceiling: Ceiling<C>,
     /// `1 / drive` and the bias, delayed as the ceiling delays the audio. A sample then meets
     /// the gain and the curve that it was measured for.
@@ -290,10 +306,23 @@ impl<const C: usize> Core<C> {
         }
 
         let high = std::array::from_fn(|c| drive * (x[c] - self.low[c]));
+        // The leveller, if there is one, brings the signal into range before the ceiling.
+        let (level_gain, high) = match &mut self.leveller {
+            Some(leveller) => {
+                let (gain, late) = leveller.process(high, 1.0 - bias.abs());
+                (gain, late.map(|x| gain * x))
+            }
+            None => (1.0, high),
+        };
+        let [inv_now, bias] = match &mut self.early {
+            Some(early) => early.push([self.inv_drive, bias]),
+            None => [self.inv_drive, bias],
+        };
         let (gain, delayed) = self.ceiling.process(high, self.range);
         self.range = 1.0 - bias.abs();
-        let [inv_drive, bias] = self.late.push([self.inv_drive, bias]);
-        self.min_gain = self.min_gain.min(gain);
+        let [inv_drive, bias] = self.late.push([inv_now, bias]);
+        let level_gain = self.levelled.as_mut().map_or(1.0, |levelled| levelled.push(level_gain));
+        self.min_gain = self.min_gain.min(gain * level_gain);
 
         self.curve.set(odd, bias);
         let mut sat = delayed.map(|x| {
@@ -316,7 +345,8 @@ impl<const C: usize> Core<C> {
         let mut gain = sat_gain;
         if make_up != 0.0 || self.knobs.left > 0 {
             let power = |frame: [f64; C]| frame.iter().map(|x| x * x).sum::<f64>() / C as f64;
-            let found = self.follower.process(power(delayed.map(|x| x * inv_drive)), power(sat));
+            let before = inv_drive / level_gain;
+            let found = self.follower.process(power(delayed.map(|x| x * before)), power(sat));
             gain *= 1.0 + make_up * (found - 1.0);
         }
         let low = self.low_delay.push(self.low);
@@ -344,6 +374,15 @@ impl<const C: usize> Core<C> {
         self.range = 1.0 - bias.abs();
         self.low = [0.0; C];
         self.low_delay.fill([0.0; C]);
+        if let Some(leveller) = &mut self.leveller {
+            leveller.reset();
+        }
+        if let Some(early) = &mut self.early {
+            early.fill([self.inv_drive, bias]);
+        }
+        if let Some(levelled) = &mut self.levelled {
+            levelled.fill(1.0);
+        }
         self.ceiling.reset();
         self.late.fill([self.inv_drive, bias]);
         self.dc = [0.0; C];
@@ -403,7 +442,8 @@ struct Chain<const C: usize> {
 
 impl<const C: usize> Chain<C> {
     fn new(config: Config, params: Params) -> Self {
-        let Layout { stages, top_rate, box_len, delay, latency } = config.layout();
+        let Layout { stages, top_rate, box_len, delay, ahead, latency } = config.layout();
+        let margin = config.leveller_db.map(|db| if db.is_finite() { db.clamp(0.0, 24.0) } else { 3.0 });
         let params = params.sanitized();
         let (knobs, split, mix) = Self::targets(&params, top_rate);
         let [drive, bias, odd, ..] = knobs;
@@ -423,9 +463,12 @@ impl<const C: usize> Chain<C> {
                 split,
                 low: [0.0; C],
                 drain: 1.0 - (-TAU * 20.0 / top_rate).exp(),
-                low_delay: History::new(delay, [0.0; C]),
+                low_delay: History::new(delay + ahead, [0.0; C]),
                 inv_drive: 1.0 / drive,
                 range: 1.0 - bias.abs(),
+                leveller: margin.map(|db| Leveller::new(box_len, db)),
+                early: margin.map(|_| History::new(ahead, [1.0 / drive, bias])),
+                levelled: margin.map(|_| History::new(delay, 1.0)),
                 ceiling: Ceiling::new(box_len, delay, params.release_ms * 1e-3 * top_rate),
                 late: History::new(delay, [1.0 / drive, bias]),
                 curve: Curve::new(config.order, odd, bias),

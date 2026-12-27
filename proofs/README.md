@@ -26,6 +26,10 @@ It takes a few seconds. There is no Mathlib, so there is nothing to download but
 | `hold_of_queue` | that front is a held value as `ceiling_bound` asks for | section 4, step 4 |
 | `sumRun_eq`, `boxSum_ones` | the running sum is the sum of the window, however often it is computed afresh, from the state after `new` | section 4, step 5 |
 | `ring_old`, `ring_fill` | a push returns the value stored `len` pushes ago, and the fill before that | section 4 |
+| `majorant`, `kernelSum_mono` | a filtered power is at least the power, if the kernel dominates one that reproduces it | section 11.3 |
+| `leveller_bound_always`, `leveller_pos`, `leveller_le_one`, `kernelSum_nonneg` | Theorem 3: the leveller's gain is above 0, at most 1, and keeps every input below θ | section 11.3 |
+| `leveller_bound` | the same bound without the sample's own power, where the filtered power is at least the power | section 11.3 |
+| `power_fold`, `curve_fold` | the fold budgets of the power and of the curve | sections 11.2 and 11.4 |
 | `ceilingDelay_spec` | the delay is the smallest that is long enough and makes the latency a whole number | section 5 |
 | `fold_floor`, `fold_floor_exact` | degree `2M - 1` at `M` times the rate folds nothing below `fs / 2` | section 1 |
 | `blend_mono` | the blend of a line and a monotonic curve is monotonic | section 2 |
@@ -94,4 +98,8 @@ A wrong guess cannot pass.
   test `the_ceiling_keeps_every_peak_in_range_while_the_settings_move`.
 - **The residue of a moving ceiling** (section 4) and of moving settings (section 6). The first is
   measured, not bounded. The second is not measured.
+- **Theorems 1 and 2 of section 11.** That images pass a smoother, and that only a polynomial
+  detector has none, are proved on paper in `MATH_SPEC.md`. They need Fourier series, which Lean's
+  core library does not have. Theorem 1 is also checked against a measurement to 0.1 dB.
+- **The leveller's residue.** How fast the spectrum of its gain falls is measured (section 11.5).
 - **The Anneal proof**, until it is run.

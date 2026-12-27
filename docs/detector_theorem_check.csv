@@ -1,0 +1,5 @@
+kernel,detector,measured_alias_rms_dB,predicted_alias_rms_dB,largest_image
+four averages,|x|,-77.9,-77.9,harmonic 32 folds to 1031 Hz at -74.9 dB
+four averages,x^8,-274.2,,none: degree 8 times 12.03 kHz ends at 96 kHz
+Chebyshev 140 dB,|x|,-72.3,-72.3,harmonic 32 folds to 1031 Hz at -69.3 dB
+Chebyshev 140 dB,x^8,-273.8,,none: degree 8 times 12.03 kHz ends at 96 kHz

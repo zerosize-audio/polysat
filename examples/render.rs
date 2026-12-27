@@ -36,6 +36,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             "output_db" => p.output_db = v,
             "release_ms" => p.release_ms = v,
             "lookahead_ms" => config.lookahead_ms = v,
+            "leveller_db" => config.leveller_db = Some(v),
             _ => return Err(format!("unknown setting {key}").into()),
         }
     }

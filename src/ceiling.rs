@@ -8,19 +8,25 @@ use crate::ring::History;
 use std::collections::VecDeque;
 
 #[derive(Clone, Debug)]
-struct BoxAverage {
+pub(crate) struct BoxAverage {
     hist: History,
     sum: f64,
     len: usize,
     since_resync: usize,
+    /// What the window holds after `new` and `reset`.
+    fill: f64,
 }
 
 impl BoxAverage {
     fn new(len: usize) -> Self {
-        Self { hist: History::new(len, 1.0), sum: len as f64, len, since_resync: 0 }
+        Self::filled(len, 1.0)
     }
 
-    fn process(&mut self, x: f64) -> f64 {
+    pub(crate) fn filled(len: usize, fill: f64) -> Self {
+        Self { hist: History::new(len, fill), sum: len as f64 * fill, len, since_resync: 0, fill }
+    }
+
+    pub(crate) fn process(&mut self, x: f64) -> f64 {
         self.sum += x - self.hist.push(x);
         self.since_resync += 1;
         if self.since_resync == self.len {
@@ -31,9 +37,9 @@ impl BoxAverage {
         self.sum / self.len as f64
     }
 
-    fn reset(&mut self) {
-        self.hist.fill(1.0);
-        self.sum = self.len as f64;
+    pub(crate) fn reset(&mut self) {
+        self.hist.fill(self.fill);
+        self.sum = self.len as f64 * self.fill;
         self.since_resync = 0;
     }
 }

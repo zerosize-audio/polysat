@@ -2,6 +2,8 @@
 //!
 //! `cargo run --release --example aliasing > docs/aliasing_by_order.csv`
 //!
+//! An argument is the margin of a leveller, `Config::leveller_db`: `... --example aliasing 3`.
+//!
 //! The signal is 40 sines up to 18 kHz at 48 kHz on bins that are multiples of 7. Harmonics and
 //! sums of such sines fall on multiples of 7, and aliases do not. The drive is relative to the top
 //! of the curve's range.
@@ -52,10 +54,11 @@ fn alias_db(y: &[f64]) -> f64 {
 
 fn main() {
     let x = multisine();
-    println!("order,drive dB,aliasing below 20 kHz (dB),ceiling gain (dB),ns/sample");
+    let leveller_db: Option<f64> = std::env::args().nth(1).map(|a| a.parse().expect("a margin in dB"));
+    println!("order,drive dB,aliasing below 20 kHz (dB),gain (dB),ns/sample");
     for order in [Order::Three, Order::Seven, Order::Fifteen] {
         for drive_db in [-6.0, 0.0, 6.0, 12.0, 24.0] {
-            let config = Config { order, ..Config::new(RATE) };
+            let config = Config { order, leveller_db, ..Config::new(RATE) };
             let mut sat = Saturator::new(config, Params { drive_db, ..Params::default() });
             let start = Instant::now();
             let mut y = Vec::new();

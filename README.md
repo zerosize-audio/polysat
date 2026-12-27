@@ -143,11 +143,19 @@ channel on one core of a cloud server, in scalar code. At 48 kHz, order 7 takes 
 | 6 dB below the top of the range | −177 dB | −171 dB | −166 dB |
 | 6 dB over | −80 dB | −99 dB | −114 dB |
 | 24 dB over | −77 dB | −91 dB | −101 dB |
+| 6 dB over, with the leveller | −152 dB | −158 dB | −155 dB |
+| 24 dB over, with the leveller | −148 dB | −158 dB | −155 dB |
 
 Inside the range it is at the floor of the filters. Over the range the ceiling is moving, and the residue
 is its own, not the curve's ([section 4](MATH_SPEC.md#4-the-ceiling)). For comparison, $\tanh$ with the
 same filters at 8x measured −158 dB at 12 dB of drive, −88 dB at 24 dB and −46 dB at 36 dB on such a
 signal: it is cleaner at low drive and gets worse without limit.
+
+The residue of a moving ceiling comes from its detector. `abs`, a maximum and a minimum are not polynomials,
+and only a polynomial detector has no images around the multiples of the rate, which no smoothing removes.
+`Config::leveller_db` puts a leveller in front of the ceiling: a gain made from the eighth power of the
+signal, which keeps every input in range, so the ceiling stays at rest. It costs half the look-ahead in
+latency and a quarter to a half more time, and it is off by default ([section 11](MATH_SPEC.md#11-the-leveller)).
 
 ## Status
 
@@ -166,6 +174,7 @@ A first version.
 - `src/lib.rs`: `Saturator`, `Stereo`, `MidSide`, `Config`, `Params`.
 - `src/curve.rs`: the curve and its orders.
 - `src/ceiling.rs`: the look-ahead ceiling.
+- `src/leveller.rs`: the leveller in front of the ceiling.
 - `src/level.rs`: the make-up gain.
 - `src/halfband.rs`: the 2x stages.
 - `src/verify_targets.rs`: the integer helper that Anneal takes.
