@@ -806,6 +806,76 @@ theorem no_high_harmonic_is_polynomial {φ : Rat → Rat} {A : Rat} {N : Nat} {c
   obtain ⟨p, hp⟩ := chebSum_isPoly c (N + 1)
   exact ⟨p, fun u h1 h2 => by rw [h u h1 h2]; exact hp u⟩
 
+/-! ### The same over any commutative ring
+
+The statements above are over the rationals. Their algebra holds in every commutative ring, so in
+the complex numbers, where `z = e^(2πiν/R)` lives, and in the reals, where `cos t` lives. -/
+
+section AnyRing
+
+open Lean.Grind
+
+variable {α : Type} [CommRing α]
+
+/-- `Σ_{k < n} F k` in a commutative ring. -/
+def rsum (F : Nat → α) : Nat → α
+  | 0 => 0
+  | n + 1 => rsum F n + F n
+
+theorem rsum_mul_right (F : Nat → α) (c : α) : ∀ n, rsum (fun k => F k * c) n = rsum F n * c
+  | 0 => by simp only [rsum]; grind
+  | n + 1 => by
+    have ih := rsum_mul_right F c n
+    simp only [rsum, ih]
+    grind
+
+/-- **Theorem 1 in any commutative ring.** With `w = 1/z` in the ring: the smoother multiplies the
+sampled component `D zⁿ` by `H = Σ h k wᵏ`. For the complex numbers this is the statement about
+sampled exponentials itself. -/
+theorem smoother_on_component_ring (h : Nat → α) (D zn w : α) (taps : Nat) :
+    rsum (fun k => h k * (D * zn * w ^ k)) taps = rsum (fun k => h k * w ^ k) taps * (D * zn) := by
+  rw [← rsum_mul_right]
+  congr 1
+  funext k
+  grind
+
+/-- **The cosine identity, from the addition theorem alone.** Let `c k` be `cos kt` for a fixed
+`t`. All that is used of the cosine is `c 0 = 1` and `cos (k+2)t = 2 cos t · cos (k+1)t - cos kt`.
+Then `c k` is the Chebyshev recurrence started at `c 1`: `cos kt = T_k (cos t)`. -/
+theorem cosine_is_chebyshev (c T : Nat → α) (c0 : c 0 = 1)
+    (addition : ∀ k, c (k + 2) = 2 * c 1 * c (k + 1) - c k)
+    (T0 : T 0 = 1) (T1 : T 1 = c 1) (recurrence : ∀ k, T (k + 2) = 2 * c 1 * T (k + 1) - T k) :
+    ∀ k, c k = T k ∧ c (k + 1) = T (k + 1)
+  | 0 => ⟨by rw [c0, T0], T1.symm⟩
+  | k + 1 => by
+    obtain ⟨h0, h1⟩ := cosine_is_chebyshev c T c0 addition T0 T1 recurrence k
+    exact ⟨h1, by rw [addition k, recurrence k, h0, h1]⟩
+
+end AnyRing
+
+/-- `cheb` is that recurrence, so for every sequence `c` with `c 0 = 1` and the cosine's addition
+theorem, `c k = cheb k (c 1)`. -/
+theorem cosine_is_cheb (c : Nat → Rat) (c0 : c 0 = 1)
+    (addition : ∀ k, c (k + 2) = 2 * c 1 * c (k + 1) - c k) (k : Nat) : c k = cheb k (c 1) :=
+  (cosine_is_chebyshev c (fun k => cheb k (c 1)) c0 addition rfl rfl (fun _ => rfl) k).1
+
+/-- **The corollary's image is the only one.** Frequencies in the span of `R` and `δ`, with `δ / R`
+irrational, are pairs `(a, b)` standing for `a R + b δ`. With `f = (R + δ) / m`, harmonic `m'`
+lies at `(m'/m, m'/m)`. If it is heard at `δ`, that is, `m' f - q R = δ`, then `m' = m`: no other
+harmonic can cancel the image of harmonic `m`. -/
+theorem image_unique {m m' q : Rat} (hm : 0 < m)
+    (onR : m' / m - q = 0) (onδ : m' / m = 1) : m' = m ∧ q = 1 := by
+  have h1 : m' / m * m = m' := Rat.div_mul_cancel (Rat.ne_of_lt hm).symm
+  rw [onδ] at h1 onR
+  constructor <;> grind
+
+/-- And at `-δ` it is harmonic `-m`, the same component's other half. -/
+theorem image_unique_neg {m m' q : Rat} (hm : 0 < m)
+    (onR : m' / m - q = 0) (onδ : m' / m = -1) : m' = -m ∧ q = -1 := by
+  have h1 : m' / m * m = m' := Rat.div_mul_cancel (Rat.ne_of_lt hm).symm
+  rw [onδ] at h1 onR
+  constructor <;> grind
+
 /-- The coefficients of a product of two sums of exponentials: the first has frequencies in
 `[-A, A]`, in units of a common fundamental. -/
 def conv (A : Nat) (f g : Int → Rat) (n : Int) : Rat :=

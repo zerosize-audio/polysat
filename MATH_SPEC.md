@@ -300,8 +300,8 @@ written and has not been run.
 Not proved: anything about `f64` rounding; that the Lean models of the queue, the running sums and the
 ring are the compiled code; that $F_n$ is monotonic; the band limit as a statement about
 signals, with the shipped filters; the residue of a moving ceiling (section 4), which is
-measured, not bounded; and, for the leveller, the identity $\cos kt = T_k(\cos t)$ and the second half of the corollary of section 11.2, which
-is proved there on paper, and how fast
+measured, not bounded; and, for the leveller, the cosine's addition theorem and that a sampled sinusoid is a sum of powers $z^n$, which are
+taken from outside Lean; the continuity step in the corollary of section 11.2; and how fast
 the spectrum of its gain falls, which is measured.
 
 ## 11. The leveller
@@ -328,7 +328,8 @@ that a continuous-time filter would have at $\nu_m$.
 
 *Proof.* $c[n] = \sum_k h[k] \sum_m D_m e^{2\pi i \nu_m (n-k)/R}
 = \sum_m D_m e^{2\pi i \nu_m n/R} \sum_k h[k] e^{-2\pi i \nu_m k/R}$, and the sums may be exchanged
-because both converge absolutely. $H$ has the period $R$. ∎ (Lean, for any finite sum of components: `smoother_on_sum`, `images_coincide`.)
+because both converge absolutely. $H$ has the period $R$. ∎ (Lean, for any finite sum of components: `smoother_on_sum`, `images_coincide`; for one component
+in any commutative ring, so in the complex numbers: `smoother_on_component_ring`.)
 
 So a smoother at the rate $R$ cannot remove what the detector puts near a multiple of $R$. This is
 why a Dolph-Chebyshev kernel in the ceiling changed nothing (section 9).
@@ -351,8 +352,9 @@ kernel: −72.3 dB predicted and measured. With $\phi(u) = u^8$: −274 dB, the 
 (a) ⇒ (b): $\cos kt = T_k(\cos t)$ with the Chebyshev polynomial $T_k$, of degree $k$. So (a) for
 $A = A_0$ says $\phi(A_0 u) = \sum_{k \le N} c_k T_k(u)$ for every $u = \cos t$, that is, on $[-1, 1]$,
 and the right side is a polynomial of degree at most $N$. ∎ (Lean: `no_high_harmonic_is_polynomial`,
-with $T_k$ defined by its recurrence. The identity $\cos kt = T_k(\cos t)$ is the one step outside
-Lean.)
+with $T_k$ defined by its recurrence. `cosine_is_chebyshev` derives $\cos kt = T_k(\cos t)$ from
+$\cos 0 = 1$ and the addition theorem $\cos (k+2)t = 2\cos t\cos (k+1)t - \cos kt$, which is the one
+fact about the cosine taken from outside Lean.)
 
 If "no harmonic above the $N$-th" is read instead as "the Fourier coefficients beyond $N$ vanish",
 the two readings agree for continuous $\phi$ by Fejér's theorem. The proof here does not need it.
@@ -377,7 +379,7 @@ the two readings agree for continuous $\phi$ by Fejér's theorem. The proof here
    Harmonic $m$ lies at $R + \delta$, so by Theorem 1 it is in the samples at $\delta$ with the
    amplitude $|H(\delta)\,c_m| / 2 \ne 0$. No other harmonic $m'$ lands at $\pm\delta$:
    $m' f - q R = \pm\delta$ gives $R\,(m' - qm) = \delta\,(\pm m - m')$, and $\delta / R$ is irrational,
-   so $m' = \pm m$. ∎
+   so $m' = \pm m$. ∎ (Lean: `image_unique`, `image_unique_neg`.)
 
    The series of a Lipschitz detector such as `abs` converges absolutely (Bernstein), and for `abs`
    it is explicit: $|\cos t| = \frac{2}{\pi} + \frac{4}{\pi}\sum_{k \ge 1} \frac{(-1)^{k+1}}{4k^2 - 1}\cos 2kt$.
