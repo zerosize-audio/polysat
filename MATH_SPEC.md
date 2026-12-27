@@ -286,8 +286,9 @@ badly as $\tanh$ once the signal is 6 dB over (−106 dB against −102 dB at 4x
   $[-1, 1]$;
 - that the queue, the running sums and the ring of the ceiling, as models written from the code,
   compute the hold and the means of section 4;
-- for section 11: Theorem 1 for one component; that a power of degree $d$ widens a band by $d$ and that
-  nothing then folds into the control's band; Theorem 3, that its gain is above 0, at most 1, and keeps every
+- for section 11: Theorem 1 for any finite sum of components; both directions of Theorem 2, on
+  coefficients and with the Chebyshev polynomials given by their recurrence; that nothing then folds
+  into the control's band; Theorem 3, that its gain is above 0, at most 1, and keeps every
   input below $\theta$; that a filtered power is at least the power under a dominating kernel; and the
   arithmetic of the two fold budgets;
 - that the ceiling's delay is the smallest that is long enough and makes the latency of section 5 a
@@ -299,8 +300,8 @@ written and has not been run.
 Not proved: anything about `f64` rounding; that the Lean models of the queue, the running sums and the
 ring are the compiled code; that $F_n$ is monotonic; the band limit as a statement about
 signals, with the shipped filters; the residue of a moving ceiling (section 4), which is
-measured, not bounded; and, for the leveller, the direction (a) ⇒ (b) of Theorem 2 and the second half of its corollary, which are proved in
-section 11 on paper and rest on Fejér's theorem, and how fast
+measured, not bounded; and, for the leveller, the identity $\cos kt = T_k(\cos t)$ and the second half of the corollary of section 11.2, which
+is proved there on paper, and how fast
 the spectrum of its gain falls, which is measured.
 
 ## 11. The leveller
@@ -327,7 +328,7 @@ that a continuous-time filter would have at $\nu_m$.
 
 *Proof.* $c[n] = \sum_k h[k] \sum_m D_m e^{2\pi i \nu_m (n-k)/R}
 = \sum_m D_m e^{2\pi i \nu_m n/R} \sum_k h[k] e^{-2\pi i \nu_m k/R}$, and the sums may be exchanged
-because both converge absolutely. $H$ has the period $R$. ∎ (Lean, for one component: `smoother_on_component`, `images_coincide`.)
+because both converge absolutely. $H$ has the period $R$. ∎ (Lean, for any finite sum of components: `smoother_on_sum`, `images_coincide`.)
 
 So a smoother at the rate $R$ cannot remove what the detector puts near a multiple of $R$. This is
 why a Dolph-Chebyshev kernel in the ceiling changed nothing (section 9).
@@ -340,17 +341,21 @@ kernel: −72.3 dB predicted and measured. With $\phi(u) = u^8$: −274 dB, the 
 
 ### 11.2 Only a polynomial detects without images
 
-**Theorem 2.** Let $\phi$ be continuous on $[-A_0, A_0]$ and $N \ge 0$. These are equivalent:
+**Theorem 2.** Let $\phi$ be a function on $[-A_0, A_0]$ and $N \ge 0$. These are equivalent:
 
-- (a) for every $A \le A_0$, $\phi(A\cos t)$ has no harmonic above the $N$-th;
+- (a) for every $A \le A_0$, $\phi(A\cos t)$ has no harmonic above the $N$-th: there are $c_0, \dots, c_N$
+  with $\phi(A \cos t) = \sum_{k \le N} c_k \cos kt$ for all $t$;
 - (b) $\phi$ is a polynomial of degree at most $N$ on $[-A_0, A_0]$.
 
-*Proof.* (b) ⇒ (a): $\cos^k t$ has no harmonic above the $k$-th (Lean, on coefficients: `power_band`). (a) ⇒ (b): fix $A$ and let
-$\psi(u) = \phi(Au)$ on $[-1, 1]$. $\psi(\cos t)$ is continuous, even and periodic, so it has a
-cosine series $\sum_k c_k \cos kt$, and $\cos kt = T_k(\cos t)$ with the Chebyshev polynomial $T_k$.
-By (a), $c_k = 0$ for $k > N$. A continuous function with finitely many non-zero Fourier coefficients
-equals that finite sum (Fejér), so $\psi(u) = \sum_{k \le N} c_k T_k(u)$ on $[-1, 1]$: $\phi$ is a
-polynomial of degree at most $N$ on $[-A, A]$. For $A = A_0$ this is (b). ∎
+*Proof.* (b) ⇒ (a): $\cos^k t$ has no harmonic above the $k$-th (Lean, on coefficients: `power_band`).
+(a) ⇒ (b): $\cos kt = T_k(\cos t)$ with the Chebyshev polynomial $T_k$, of degree $k$. So (a) for
+$A = A_0$ says $\phi(A_0 u) = \sum_{k \le N} c_k T_k(u)$ for every $u = \cos t$, that is, on $[-1, 1]$,
+and the right side is a polynomial of degree at most $N$. ∎ (Lean: `no_high_harmonic_is_polynomial`,
+with $T_k$ defined by its recurrence. The identity $\cos kt = T_k(\cos t)$ is the one step outside
+Lean.)
+
+If "no harmonic above the $N$-th" is read instead as "the Fourier coefficients beyond $N$ vanish",
+the two readings agree for continuous $\phi$ by Fejér's theorem. The proof here does not need it.
 
 **Corollary (the dichotomy).**
 
@@ -358,17 +363,24 @@ polynomial of degree at most $N$ on $[-A, A]$. For $A = A_0$ this is (b). ∎
    lie at $R - dB$ or above in the samples, where they meet the gain $H$ has there. For any
    sum of sinusoids up to $B$, $\phi(x_c)$ has frequencies up to $dB$ only; apply Theorem 1. (Lean:
    `power_band`, `no_image`.)
-2. *Every other detector has images that no smoother removes.* Let $\phi$ be continuous and not a
-   polynomial on $[-A_0, A_0]$, let $B > 0$, $W > 0$, and let $H$ be continuous with $H(0) \ne 0$.
-   Then there is a sine $A\cos(2\pi f t)$ with $A \le A_0$ and $f \le B$ whose control signal has
-   a component at a frequency $\delta$, $0 < |\delta| \le W$, that is not a harmonic of $f$.
+2. *Every other detector has images that no smoother removes.* Let $\phi$ not be a polynomial on
+   $[-A_0, A_0]$, and let $\phi(A \cos t)$ be a cosine series $\sum_k c_k \cos kt$ with
+   $\sum |c_k| < \infty$ for each $A \le A_0$, as Theorem 1 assumes. Let $B > 0$, $W > 0$, and let $H$
+   be continuous with $H(0) \ne 0$. Then there is a sine $A\cos(2\pi f t)$ with $A \le A_0$ and
+   $f \le B$ whose control signal has a component at a frequency $\delta$, $0 < |\delta| \le W$, that
+   is not a harmonic of $f$.
 
-   *Proof.* By Theorem 2 there is an $A \le A_0$ for which $\phi(A \cos t)$ has non-zero harmonics
-   $D_m$ of arbitrarily high order. Take one with $m > R/B$. Take $\delta \ne 0$ with $|\delta| \le W$,
+   *Proof.* Let $N \ge R/B$. $\phi$ is not a polynomial of degree at most $N$, so by Theorem 2
+   there is an $A \le A_0$ for which $\phi(A \cos t)$ is not a sum of $\cos kt$ with $k \le N$: its
+   series has a $c_m \ne 0$ with $m > N \ge R/B$. Take $\delta \ne 0$ with $|\delta| \le W$,
    $H(\delta) \ne 0$, $\delta / R$ irrational and $(R + \delta)/m \le B$, and let $f = (R+\delta)/m$.
    Harmonic $m$ lies at $R + \delta$, so by Theorem 1 it is in the samples at $\delta$ with the
-   amplitude $|H(\delta)\,D_m| \ne 0$. No other harmonic $m'$ lands there: $m' f - q R = \delta$ gives
-   $R\,(m' - qm) = \delta\,(m - m')$, and $\delta / R$ is irrational, so $m' = m$. ∎
+   amplitude $|H(\delta)\,c_m| / 2 \ne 0$. No other harmonic $m'$ lands at $\pm\delta$:
+   $m' f - q R = \pm\delta$ gives $R\,(m' - qm) = \delta\,(\pm m - m')$, and $\delta / R$ is irrational,
+   so $m' = \pm m$. ∎
+
+   The series of a Lipschitz detector such as `abs` converges absolutely (Bernstein), and for `abs`
+   it is explicit: $|\cos t| = \frac{2}{\pi} + \frac{4}{\pi}\sum_{k \ge 1} \frac{(-1)^{k+1}}{4k^2 - 1}\cos 2kt$.
 
 `abs`, a maximum, a minimum, a division by the level and a comparison with a threshold are not
 polynomials. So every peak detector made of them aliases in its control path at every rate, and
@@ -443,7 +455,7 @@ Detectors made of a power and an average are old (the RMS detector is $p = 1$), 
 of a high power as a smooth maximum. That a polynomial of degree $d$ widens a band by $d$ is
 textbook, and the 2K−1 rule with the remark that a limiter in front of a polynomial fixes its range
 was made on the KVR forum in 2008 (mystran, "Polynomial shapers and oversampling insanity"). The
-argument of Theorem 2 is the classical one for Chebyshev series. What we did not find stated
+argument of Theorem 2 is the classical change of variable $u = \cos t$. What we did not find stated
 elsewhere is its use here: that every non-polynomial detector aliases in the control path whatever
 the smoother, with Theorem 1 as the exact amount, and the bounded gain of Theorem 3 built on a
 polynomial one. A search of the literature and of patents on limiters was done in an afternoon and

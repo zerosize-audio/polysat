@@ -29,8 +29,9 @@ It takes a few seconds. There is no Mathlib, so there is nothing to download but
 | `majorant`, `kernelSum_mono` | a filtered power is at least the power, if the kernel dominates one that reproduces it | section 11.3 |
 | `leveller_bound_always`, `leveller_pos`, `leveller_le_one`, `kernelSum_nonneg` | Theorem 3: the leveller's gain is above 0, at most 1, and keeps every input below θ | section 11.3 |
 | `leveller_bound` | the same bound without the sample's own power, where the filtered power is at least the power | section 11.3 |
-| `smoother_on_component`, `images_coincide` | Theorem 1 for one component: a smoother multiplies the sampled component `D zⁿ` by `H(1/z)`, and two components with the same `z` cannot be told apart | section 11.1 |
+| `smoother_on_sum`, `smoother_on_component`, `images_coincide` | Theorem 1 for any finite sum of components: a smoother multiplies the sampled component `D zⁿ` by `H(1/z)`, and two components with the same `z` cannot be told apart | section 11.1 |
 | `power_band`, `conv_band` | Theorem 2, (b) ⇒ (a): the `d`-th power of a signal with frequencies up to `A` has none beyond `dA` | section 11.2 |
+| `no_high_harmonic_is_polynomial`, `cheb_isPoly`, `chebSum_isPoly` | Theorem 2, (a) ⇒ (b): a detector whose output on `A cos t` is a sum of `cos kt` for `k ≤ N` is a polynomial of degree at most `N` | section 11.2 |
 | `no_image` | with nothing beyond `D` and `D + W < N`, nothing folds into the band `W` of the control | section 11.2 |
 | `power_fold`, `curve_fold` | the fold budgets of the power and of the curve | sections 11.2 and 11.4 |
 | `ceilingDelay_spec` | the delay is the smallest that is long enough and makes the latency a whole number | section 5 |
@@ -101,14 +102,16 @@ A wrong guess cannot pass.
   test `the_ceiling_keeps_every_peak_in_range_while_the_settings_move`.
 - **The residue of a moving ceiling** (section 4) and of moving settings (section 6). The first is
   measured, not bounded. The second is not measured.
-- **Theorem 2, (a) ⇒ (b), and the second half of its corollary.** That a continuous detector
-  without high harmonics is a polynomial rests on Fejér's theorem, and that every other detector
-  has an image no smoother removes follows from it. Both are proved on paper in `MATH_SPEC.md`.
-  They need Fourier series, which Lean's core library does not have, and Mathlib could not be
-  obtained here.
+- **The identity `cos kt = T_k (cos t)`.** Lean has the Chebyshev polynomials by their recurrence
+  and no cosine, so the step from a sum of `cos kt` to a sum of `T_k (cos t)` is outside it. It is
+  the classical identity that defines them.
+- **The second half of the corollary of section 11.2**, that every other detector has an image no
+  smoother removes. It is a short argument on paper from Theorems 1 and 2, and it picks a frequency
+  with an irrational ratio, which the rationals of these proofs cannot state.
 - **The model behind Theorem 1 and `power_band`.** The Lean statements are about coefficients and
   about the numbers `z` and `w = 1/z`, over the rationals. That a sampled sinusoid is such a sum,
-  with complex `z`, is not formalised; the identities are those of any commutative ring. Theorem 1
+  with complex `z`, is not formalised; the identities are those of any commutative ring, and the
+  rationals stand in for the complex numbers. Theorem 1
   is also checked against a measurement to 0.1 dB.
 - **The leveller's residue.** How fast the spectrum of its gain falls is measured (section 11.5).
 - **The Anneal proof**, until it is run.

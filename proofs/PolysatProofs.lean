@@ -673,6 +673,139 @@ theorem images_coincide (h : Nat → Rat) (D zn w zn' w' : Rat) (taps : Nat)
     fsum (fun k => h k * (D * zn * w ^ k)) taps = fsum (fun k => h k * (D * zn' * w' ^ k)) taps := by
   rw [hz, hw]
 
+theorem fsum_add (F G : Nat → Rat) : ∀ n, fsum (fun k => F k + G k) n = fsum F n + fsum G n
+  | 0 => by simp only [fsum]; grind
+  | n + 1 => by
+    have ih := fsum_add F G n
+    simp only [fsum, ih]
+    grind
+
+theorem fsum_congr {F G : Nat → Rat} : ∀ n, (∀ k, k < n → F k = G k) → fsum F n = fsum G n
+  | 0, _ => rfl
+  | n + 1, h => by
+    have ih := fsum_congr n (fun k hk => h k (Nat.lt_succ_of_lt hk))
+    simp only [fsum, ih, h n (Nat.lt_succ_self n)]
+
+/-- **Theorem 1, for any finite sum of components.** Each component `i`, sampled as `D i · zn i`
+with `w i = 1/z`, comes out multiplied by its own `H (w i)`. -/
+theorem smoother_on_sum (h : Nat → Rat) (D zn w : Nat → Rat) (taps : Nat) :
+    ∀ parts : Nat,
+      fsum (fun k => h k * fsum (fun i => D i * zn i * w i ^ k) parts) taps
+        = fsum (fun i => fsum (fun k => h k * w i ^ k) taps * (D i * zn i)) parts
+  | 0 => by
+    simp only [fsum]
+    exact fsum_zero taps (fun k _ => Rat.mul_zero _)
+  | parts + 1 => by
+    have ih := smoother_on_sum h D zn w taps parts
+    have hc := smoother_on_component h (D parts) (zn parts) (w parts) taps
+    simp only [fsum]
+    rw [← ih, ← hc, ← fsum_add]
+    apply fsum_congr
+    intro k _
+    grind
+
+/-! ### Theorem 2, (a) ⇒ (b): a finite cosine sum is a polynomial in the cosine
+
+`cos kt = T_k (cos t)` with the Chebyshev polynomial `T_k`. So "`φ (A cos t)` is a sum of
+`cos kt` for `k ≤ N`" says `φ (A u) = Σ_{k ≤ N} c k · T_k u` for `u` in `[-1, 1]`. -/
+
+/-- The Chebyshev polynomials, as functions: `T₀ = 1`, `T₁ = u`, `T_{k+2} = 2u T_{k+1} - T_k`. -/
+def cheb : Nat → Rat → Rat
+  | 0, _ => 1
+  | 1, u => u
+  | k + 2, u => 2 * u * cheb (k + 1) u - cheb k u
+
+/-- `Σ_{j < n} p j · uʲ`: a polynomial with `n` coefficients, so of degree below `n`. -/
+def poly (p : Nat → Rat) (n : Nat) (u : Rat) : Rat := fsum (fun j => p j * u ^ j) n
+
+/-- `F` is a polynomial with `n` coefficients. -/
+def IsPoly (n : Nat) (F : Rat → Rat) : Prop := ∃ p : Nat → Rat, ∀ u, F u = poly p n u
+
+theorem IsPoly.add {n : Nat} {F G : Rat → Rat} (hF : IsPoly n F) (hG : IsPoly n G) :
+    IsPoly n (fun u => F u + G u) := by
+  obtain ⟨p, hp⟩ := hF
+  obtain ⟨q, hq⟩ := hG
+  refine ⟨fun j => p j + q j, fun u => ?_⟩
+  show F u + G u = _
+  rw [hp u, hq u]
+  unfold poly
+  rw [← fsum_add]
+  exact fsum_congr n (fun k _ => by grind)
+
+theorem IsPoly.smul {n : Nat} {F : Rat → Rat} (c : Rat) (hF : IsPoly n F) :
+    IsPoly n (fun u => c * F u) := by
+  obtain ⟨p, hp⟩ := hF
+  refine ⟨fun j => p j * c, fun u => ?_⟩
+  show c * F u = _
+  rw [hp u]
+  unfold poly
+  rw [Rat.mul_comm, ← fsum_mul_right]
+  exact fsum_congr n (fun k _ => by grind)
+
+/-- One more coefficient, equal to zero. -/
+theorem IsPoly.succ {n : Nat} {F : Rat → Rat} (hF : IsPoly n F) : IsPoly (n + 1) F := by
+  obtain ⟨p, hp⟩ := hF
+  refine ⟨fun j => if j < n then p j else 0, fun u => ?_⟩
+  rw [hp u]
+  unfold poly
+  simp only [fsum, Nat.lt_irrefl, if_false, Rat.zero_mul, Rat.add_zero]
+  exact fsum_congr n (fun k hk => by simp [hk])
+
+theorem IsPoly.mono {n m : Nat} {F : Rat → Rat} (hF : IsPoly n F) : ∀ d, n + d = m → IsPoly m F
+  | 0, h => by rw [← h]; exact hF
+  | d + 1, h => by
+    have := (IsPoly.mono (m := n + d) hF d rfl).succ
+    rw [← h]; exact this
+
+/-- Multiplying by `u` moves every coefficient one place up. -/
+theorem IsPoly.mul_u {n : Nat} {F : Rat → Rat} (hF : IsPoly n F) : IsPoly (n + 1) (fun u => u * F u) := by
+  obtain ⟨p, hp⟩ := hF
+  refine ⟨fun j => match j with | 0 => 0 | j + 1 => p j, fun u => ?_⟩
+  show u * F u = _
+  rw [hp u]
+  unfold poly
+  have shift : ∀ m, fsum (fun j => (match j with | 0 => 0 | j + 1 => p j : Rat) * u ^ j) (m + 1)
+      = u * fsum (fun j => p j * u ^ j) m := by
+    intro m
+    induction m with
+    | zero => simp [fsum]; grind
+    | succ m ih =>
+      rw [fsum, ih]
+      simp only [fsum, Rat.pow_succ]
+      grind
+  exact (shift n).symm
+
+/-- `T_k` is a polynomial of degree at most `k`, and so is `T_{k+1}` of degree at most `k + 1`. -/
+theorem cheb_isPoly : ∀ k, IsPoly (k + 1) (cheb k) ∧ IsPoly (k + 2) (cheb (k + 1))
+  | 0 => by
+    refine ⟨⟨fun _ => 1, fun u => by simp only [cheb, poly, fsum, Rat.pow_zero]; grind⟩,
+      ⟨fun j => if j = 1 then 1 else 0, fun u => by simp [cheb, poly, fsum]; grind⟩⟩
+  | k + 1 => by
+    obtain ⟨h0, h1⟩ := cheb_isPoly k
+    refine ⟨h1, ?_⟩
+    have a : IsPoly (k + 3) (fun u => 2 * (u * cheb (k + 1) u)) := (h1.mul_u).smul 2
+    have b : IsPoly (k + 3) (fun u => -1 * cheb k u) := (h0.mono 2 rfl).smul (-1)
+    obtain ⟨p, hp⟩ := a.add b
+    exact ⟨p, fun u => by rw [← hp u]; simp only [cheb]; grind⟩
+
+/-- A sum of `T_k` for `k < n` is a polynomial with `n` coefficients. -/
+theorem chebSum_isPoly (c : Nat → Rat) : ∀ n, IsPoly n (fun u => fsum (fun k => c k * cheb k u) n)
+  | 0 => ⟨fun _ => 0, fun u => by simp [fsum, poly]⟩
+  | n + 1 => by
+    have ih := (chebSum_isPoly c n).succ
+    have last : IsPoly (n + 1) (fun u => c n * cheb n u) := ((cheb_isPoly n).1).smul (c n)
+    obtain ⟨p, hp⟩ := ih.add last
+    exact ⟨p, fun u => by rw [← hp u]; simp only [fsum]⟩
+
+/-- **Theorem 2, (a) ⇒ (b).** If `φ (A cos t)` has no harmonic above the `N`-th, that is,
+`φ (A u) = Σ_{k ≤ N} c k · T_k u` on `[-1, 1]`, then `φ (A u)` is a polynomial in `u` of degree at
+most `N` there. -/
+theorem no_high_harmonic_is_polynomial {φ : Rat → Rat} {A : Rat} {N : Nat} {c : Nat → Rat}
+    (h : ∀ u, -1 ≤ u → u ≤ 1 → φ (A * u) = fsum (fun k => c k * cheb k u) (N + 1)) :
+    ∃ p : Nat → Rat, ∀ u, -1 ≤ u → u ≤ 1 → φ (A * u) = poly p (N + 1) u := by
+  obtain ⟨p, hp⟩ := chebSum_isPoly c (N + 1)
+  exact ⟨p, fun u h1 h2 => by rw [h u h1 h2]; exact hp u⟩
+
 /-- The coefficients of a product of two sums of exponentials: the first has frequencies in
 `[-A, A]`, in units of a common fundamental. -/
 def conv (A : Nat) (f g : Int → Rat) (n : Int) : Rat :=
