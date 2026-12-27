@@ -388,6 +388,21 @@ the two readings agree for continuous $\phi$ by Fejér's theorem. The proof here
 polynomials. So every peak detector made of them aliases in its control path at every rate, and
 smoothing does not help. That is the residue of section 4.
 
+**Theorem 4 (a bounded curve aliases at every rate).** Let $\phi$ be a memoryless curve, not
+constant, with $|\phi(u)| \le \theta$ for all $u$, and with a cosine series as in the corollary. Then
+for every $N$ there is a sine $A \cos t$ for which $\phi(A\cos t)$ has a harmonic above the $N$-th.
+So for every oversampling factor $M$ there is a sine below $B$ that aliases.
+
+*Proof.* A polynomial that is bounded on the whole line is constant, so $\phi$ is not a polynomial
+of any degree on the line, and so not on $[-A_0, A_0]$ for $A_0$ large enough. Theorem 2 gives the
+sine, and the corollary the alias. ∎
+
+This is why the design has two parts. A curve that keeps a band limit is a polynomial, and a
+polynomial is not bounded: it needs something in front that keeps the signal in its range. That
+something is bounded, so it cannot be a polynomial either, and its spectrum does not end. What can
+be chosen is where the unbounded spectrum sits. In $\tanh$ it sits in the curve, at the speed of the
+signal. Here it sits in a gain that moves at the speed of a 2 ms window.
+
 ### 11.3 A detector that is a polynomial, and a gain that bounds every input
 
 With $p = 4$, a positive kernel $K$ of sum 1 (four moving averages, $4L-3$ samples long, delay
