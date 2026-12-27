@@ -286,7 +286,8 @@ badly as $\tanh$ once the signal is 6 dB over (−106 dB against −102 dB at 4x
   $[-1, 1]$;
 - that the queue, the running sums and the ring of the ceiling, as models written from the code,
   compute the hold and the means of section 4;
-- for the leveller of section 11: Theorem 3, that its gain is above 0, at most 1, and keeps every
+- for section 11: Theorem 1 for one component; that a power of degree $d$ widens a band by $d$ and that
+  nothing then folds into the control's band; Theorem 3, that its gain is above 0, at most 1, and keeps every
   input below $\theta$; that a filtered power is at least the power under a dominating kernel; and the
   arithmetic of the two fold budgets;
 - that the ceiling's delay is the smallest that is long enough and makes the latency of section 5 a
@@ -298,7 +299,8 @@ written and has not been run.
 Not proved: anything about `f64` rounding; that the Lean models of the queue, the running sums and the
 ring are the compiled code; that $F_n$ is monotonic; the band limit as a statement about
 signals, with the shipped filters; the residue of a moving ceiling (section 4), which is
-measured, not bounded; and, for the leveller, Theorems 1 and 2 of section 11, which are proved there on paper, and how fast
+measured, not bounded; and, for the leveller, the direction (a) ⇒ (b) of Theorem 2 and the second half of its corollary, which are proved in
+section 11 on paper and rest on Fejér's theorem, and how fast
 the spectrum of its gain falls, which is measured.
 
 ## 11. The leveller
@@ -325,7 +327,7 @@ that a continuous-time filter would have at $\nu_m$.
 
 *Proof.* $c[n] = \sum_k h[k] \sum_m D_m e^{2\pi i \nu_m (n-k)/R}
 = \sum_m D_m e^{2\pi i \nu_m n/R} \sum_k h[k] e^{-2\pi i \nu_m k/R}$, and the sums may be exchanged
-because both converge absolutely. $H$ has the period $R$. ∎
+because both converge absolutely. $H$ has the period $R$. ∎ (Lean, for one component: `smoother_on_component`, `images_coincide`.)
 
 So a smoother at the rate $R$ cannot remove what the detector puts near a multiple of $R$. This is
 why a Dolph-Chebyshev kernel in the ceiling changed nothing (section 9).
@@ -343,7 +345,7 @@ kernel: −72.3 dB predicted and measured. With $\phi(u) = u^8$: −274 dB, the 
 - (a) for every $A \le A_0$, $\phi(A\cos t)$ has no harmonic above the $N$-th;
 - (b) $\phi$ is a polynomial of degree at most $N$ on $[-A_0, A_0]$.
 
-*Proof.* (b) ⇒ (a): $\cos^k t$ has no harmonic above the $k$-th. (a) ⇒ (b): fix $A$ and let
+*Proof.* (b) ⇒ (a): $\cos^k t$ has no harmonic above the $k$-th (Lean, on coefficients: `power_band`). (a) ⇒ (b): fix $A$ and let
 $\psi(u) = \phi(Au)$ on $[-1, 1]$. $\psi(\cos t)$ is continuous, even and periodic, so it has a
 cosine series $\sum_k c_k \cos kt$, and $\cos kt = T_k(\cos t)$ with the Chebyshev polynomial $T_k$.
 By (a), $c_k = 0$ for $k > N$. A continuous function with finitely many non-zero Fourier coefficients
@@ -354,7 +356,8 @@ polynomial of degree at most $N$ on $[-A, A]$. For $A = A_0$ this is (b). ∎
 
 1. *A polynomial detector of degree $d$ has no image where $dB \le R/2$,* and for $dB > R/2$ its images
    lie at $R - dB$ or above in the samples, where they meet the gain $H$ has there. For any
-   sum of sinusoids up to $B$, $\phi(x_c)$ has frequencies up to $dB$ only; apply Theorem 1.
+   sum of sinusoids up to $B$, $\phi(x_c)$ has frequencies up to $dB$ only; apply Theorem 1. (Lean:
+   `power_band`, `no_image`.)
 2. *Every other detector has images that no smoother removes.* Let $\phi$ be continuous and not a
    polynomial on $[-A_0, A_0]$, let $B > 0$, $W > 0$, and let $H$ be continuous with $H(0) \ne 0$.
    Then there is a sine $A\cos(2\pi f t)$ with $A \le A_0$ and $f \le B$ whose control signal has

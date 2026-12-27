@@ -632,6 +632,92 @@ below `fc` if `d (B + Wg) ≤ M fs - fc`. -/
 theorem curve_fold {M fs B Wg d fc f : Rat} (budget : d * (B + Wg) ≤ M * fs - fc)
     (hf : f ≤ d * (B + Wg)) : fc ≤ M * fs - f := by grind
 
+/-! ## Detectors and smoothers (`MATH_SPEC.md`, sections 11.1 and 11.2)
+
+The algebra of Theorems 1 and 2, in the frequency domain. A component of frequency `ν` sampled at
+the rate `R` is the sequence `D zⁿ` with `z = e^(2πiν/R)`; `w` is `1/z`. -/
+
+/-- `Σ_{k < n} F k`. -/
+def fsum (F : Nat → Rat) : Nat → Rat
+  | 0 => 0
+  | n + 1 => fsum F n + F n
+
+theorem fsum_zero {F : Nat → Rat} : ∀ n, (∀ k, k < n → F k = 0) → fsum F n = 0
+  | 0, _ => rfl
+  | n + 1, h => by
+    have ih := fsum_zero n (fun k hk => h k (Nat.lt_succ_of_lt hk))
+    simp only [fsum, ih, h n (Nat.lt_succ_self n)]
+    grind
+
+theorem fsum_mul_right (F : Nat → Rat) (c : Rat) : ∀ n, fsum (fun k => F k * c) n = fsum F n * c
+  | 0 => by simp [fsum]
+  | n + 1 => by
+    have ih := fsum_mul_right F c n
+    simp only [fsum, ih]
+    grind
+
+/-- **Theorem 1, for one component.** A smoother with the taps `h` on the sampled component
+`D zⁿ` gives `H · D zⁿ`, where `H = Σ h k wᵏ` depends on the component through `w = 1/z` alone.
+The sample `n - k` is `D zⁿ wᵏ`. -/
+theorem smoother_on_component (h : Nat → Rat) (D zn w : Rat) (taps : Nat) :
+    fsum (fun k => h k * (D * zn * w ^ k)) taps = fsum (fun k => h k * w ^ k) taps * (D * zn) := by
+  rw [← fsum_mul_right]
+  congr 1
+  funext k
+  grind
+
+/-- **Images.** Two components with the same `z`, as `ν` and `ν + R` have, give the same samples
+and so the same output: the smoother cannot tell them apart. -/
+theorem images_coincide (h : Nat → Rat) (D zn w zn' w' : Rat) (taps : Nat)
+    (hz : zn = zn') (hw : w = w') :
+    fsum (fun k => h k * (D * zn * w ^ k)) taps = fsum (fun k => h k * (D * zn' * w' ^ k)) taps := by
+  rw [hz, hw]
+
+/-- The coefficients of a product of two sums of exponentials: the first has frequencies in
+`[-A, A]`, in units of a common fundamental. -/
+def conv (A : Nat) (f g : Int → Rat) (n : Int) : Rat :=
+  fsum (fun j => f ((j : Int) - A) * g (n - ((j : Int) - A))) (2 * A + 1)
+
+/-- A product of a signal with frequencies up to `A` and one up to `B` has none beyond `A + B`. -/
+theorem conv_band {A B : Nat} {f g : Int → Rat} (hg : ∀ i : Int, i < -(B : Int) ∨ (B : Int) < i → g i = 0)
+    (n : Int) (hn : n < -((A : Int) + B) ∨ (A : Int) + B < n) : conv A f g n = 0 := by
+  unfold conv
+  apply fsum_zero
+  intro j hj
+  rw [hg (n - ((j : Int) - A)) (by omega), Rat.mul_zero]
+
+/-- The coefficients of the `d`-th power of a signal with frequencies in `[-A, A]`. -/
+def powerCoeff (A : Nat) (f : Int → Rat) : Nat → Int → Rat
+  | 0 => fun n => if n = 0 then 1 else 0
+  | d + 1 => conv A f (powerCoeff A f d)
+
+/-- **Theorem 2, the direction that the leveller uses.** The `d`-th power of a signal with
+frequencies up to `A` has none beyond `d A`: a polynomial detector of degree `d` widens the band
+by `d` and no more. -/
+theorem power_band (A : Nat) (f : Int → Rat) :
+    ∀ (d : Nat) (n : Int), n < -((d * A : Nat) : Int) ∨ ((d * A : Nat) : Int) < n → powerCoeff A f d n = 0
+  | 0, n, hn => by
+    have : n ≠ 0 := by simp at hn; omega
+    simp [powerCoeff, this]
+  | d + 1, n, hn => by
+    have e : (((d + 1) * A : Nat) : Int) = (A : Int) + ((d * A : Nat) : Int) := by
+      rw [Nat.succ_mul]; omega
+    rw [e] at hn
+    exact conv_band (fun i hi => power_band A f d i hi) n hn
+
+/-- **No image.** At `N` samples per period, a frequency `k` of the detector is heard at `j` if
+`k - j` is a multiple of `N`. If the detector has nothing beyond `D`, and `D + W < N`, then the only
+frequency heard within `W` is that frequency itself: nothing folds into the band of the control. -/
+theorem no_image {N D W k j m : Int} (hk : -D ≤ k ∧ k ≤ D) (hj : -W ≤ j ∧ j ≤ W) (hN : D + W < N)
+    (hfold : k - j = m * N) : k = j := by
+  have hN0 : 0 ≤ N := by omega
+  rcases Int.lt_trichotomy m 0 with hm | hm | hm
+  · have h1 : m * N ≤ -1 * N := Int.mul_le_mul_of_nonneg_right (by omega) hN0
+    omega
+  · rw [hm, Int.zero_mul] at hfold; omega
+  · have h1 : 1 * N ≤ m * N := Int.mul_le_mul_of_nonneg_right (by omega) hN0
+    omega
+
 /-! ## The ceiling's delay (`ceiling_delay` in `src/verify_targets.rs`) -/
 
 /-- The delay as the code computes it; `ratio - 1` is the code's `mask`, and `% ratio` its `& mask`. -/
