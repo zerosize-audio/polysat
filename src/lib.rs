@@ -44,7 +44,7 @@ use ceiling::Ceiling;
 use halfband::{Down2, STAGES, Up2};
 use level::Follower;
 use leveller::Leveller;
-use ring::History;
+use ring::Delay;
 use std::f64::consts::TAU;
 
 /// What is fixed for the life of a [`Saturator`]: everything that sets its latency and its
@@ -63,7 +63,8 @@ pub struct Config {
     /// ceiling. It brings a loud sine `margin` dB below the top of the range, with a gain made
     /// from the eighth power of the signal, which has no residue of its own and bounds every
     /// input (`MATH_SPEC.md`, section 11). 3 dB suits most sounds. Its latency is half the
-    /// look-ahead, where the ceiling's is all of it. `None` keeps the ceiling.
+    /// look-ahead, where the ceiling's is all of it. A longer look-ahead makes it cleaner on
+    /// dense material, at that cost in latency. `None` keeps the ceiling.
     pub leveller_db: Option<f64>,
 }
 
@@ -271,14 +272,14 @@ struct Core<const C: usize> {
     split: bool,
     low: [f64; C],
     drain: f64,
-    low_delay: History<[f64; C]>,
+    low_delay: Delay<[f64; C]>,
     inv_drive: f64,
     /// The top of the curve's range at the previous sample.
     range: f64,
     guard: Guard<C>,
     /// `1 / drive` and the bias, delayed as the ceiling delays the audio. A sample then meets
     /// the gain and the curve that it was measured for.
-    late: History<[f64; 2]>,
+    late: Delay<[f64; 2]>,
     curve: Curve,
     dc: [f64; C],
     dc_rate: f64,
@@ -418,7 +419,7 @@ struct Chain<const C: usize> {
     up: Vec<[Up2; C]>,
     down: Vec<[Down2; C]>,
     core: Core<C>,
-    dry: History<[f64; C]>,
+    dry: Delay<[f64; C]>,
     /// The balance and the gain of the output.
     mix: Ramp<2>,
     latency: usize,
@@ -447,14 +448,14 @@ impl<const C: usize> Chain<C> {
                 split,
                 low: [0.0; C],
                 drain: 1.0 - (-TAU * 20.0 / top_rate).exp(),
-                low_delay: History::new(delay, [0.0; C]),
+                low_delay: Delay::new(delay, [0.0; C]),
                 inv_drive: 1.0 / drive,
                 range: 1.0 - bias.abs(),
                 guard: match margin {
                     Some(db) => Guard::Leveller(Leveller::new(box_len, db, delay)),
                     None => Guard::Ceiling(Ceiling::new(box_len, delay, params.release_ms * 1e-3 * top_rate)),
                 },
-                late: History::new(delay, [1.0 / drive, bias]),
+                late: Delay::new(delay, [1.0 / drive, bias]),
                 curve: Curve::new(config.order, odd, bias),
                 dc: [0.0; C],
                 dc_rate: TAU * 5.0 / top_rate,
@@ -462,7 +463,7 @@ impl<const C: usize> Chain<C> {
                 peak: 0.0,
                 min_gain: 1.0,
             },
-            dry: History::new(latency, [0.0; C]),
+            dry: Delay::new(latency, [0.0; C]),
             mix: Ramp::new(mix, config.smoothing(config.sample_rate)),
             latency,
         }

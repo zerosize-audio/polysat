@@ -7,7 +7,7 @@
 //! residue of a moving ceiling. The leveller's detector is a polynomial, the eighth power. Its
 //! gain keeps every input below the threshold (Theorem 3), so it takes the ceiling's place.
 
-use crate::{ceiling::BoxAverage, ring::History};
+use crate::{ceiling::BoxAverage, ring::Delay};
 
 /// The mean of the eighth power of a sine of peak 1.
 const SINE_POWER: f64 = 35.0 / 128.0;
@@ -16,9 +16,8 @@ const SINE_POWER: f64 = 35.0 / 128.0;
 pub(crate) struct Leveller<const C: usize> {
     /// Four moving averages in a row: a positive kernel `4 * box_len - 3` long.
     boxes: [BoxAverage; 4],
-    delay: History<[f64; C]>,
-    /// The eighth power of each sample, delayed with it.
-    powers: History,
+    /// Each sample with its own power, delayed together.
+    delay: Delay<([f64; C], f64)>,
     /// What the mean eighth power is multiplied by before 1 is added.
     scale: f64,
 }
@@ -37,16 +36,14 @@ impl<const C: usize> Leveller<C> {
         assert!(box_len >= 2 && delay >= Self::delay(box_len), "the delay covers half the kernel");
         Self {
             boxes: std::array::from_fn(|_| BoxAverage::filled(box_len, 0.0)),
-            delay: History::new(delay, [0.0; C]),
-            powers: History::new(delay, 0.0),
+            delay: Delay::new(delay, ([0.0; C], 0.0)),
             scale: 10_f64.powf(0.4 * margin_db) / SINE_POWER,
         }
     }
 
     pub(crate) fn reset(&mut self) {
         self.boxes.iter_mut().for_each(BoxAverage::reset);
-        self.delay.fill([0.0; C]);
-        self.powers.fill(0.0);
+        self.delay.fill(([0.0; C], 0.0));
     }
 
     /// Returns `(gain, x delayed)`. With `u = (x / threshold)^8`, summed over the channels,
@@ -58,9 +55,9 @@ impl<const C: usize> Leveller<C> {
         let inv = 1.0 / threshold;
         let power: f64 = x.iter().map(|v| ((v * inv).powi(2)).powi(4)).sum();
         let mean = self.boxes.iter_mut().fold(power, |s, average| average.process(s)).max(0.0);
-        let own = self.powers.push(power);
+        let (late, own) = self.delay.push((x, power));
         let gain = (1.0 + own + self.scale * mean).sqrt().sqrt().sqrt().recip();
-        (gain, self.delay.push(x))
+        (gain, late)
     }
 }
 

@@ -184,7 +184,7 @@ A first version.
 - `tests/properties.rs`: the claims of `MATH_SPEC.md` on the shipped code.
 - `tests/no_alloc.rs`: the audio path never touches the heap.
 - `examples/render.rs` runs a raw file through it, `examples/aliasing.rs` makes the measurements, and
-  `examples/compare.rs` sets it against `tanh`.
+  `examples/compare.rs` sets it against `tanh`, and `examples/cost.rs` times it.
 - `proofs/`: the Lean proofs, those on Mathlib in `proofs/analysis`, and the Anneal specification and proof.
 
 ## Credits

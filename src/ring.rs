@@ -35,3 +35,32 @@ impl<T: Copy> History<T> {
         self.buf.fill(x);
     }
 }
+
+/// A fixed delay: `push` returns the value pushed `len` pushes ago. Half the work of a
+/// [`History`], for where no view of the past is needed.
+#[derive(Clone, Debug)]
+pub(crate) struct Delay<T = f64> {
+    buf: Vec<T>,
+    pos: usize,
+}
+
+impl<T: Copy> Delay<T> {
+    pub(crate) fn new(len: usize, fill: T) -> Self {
+        assert!(len > 0, "a delay holds at least one value");
+        Self { buf: vec![fill; len], pos: 0 }
+    }
+
+    pub(crate) fn push(&mut self, x: T) -> T {
+        let old = std::mem::replace(&mut self.buf[self.pos], x);
+        self.pos += 1;
+        if self.pos == self.buf.len() {
+            self.pos = 0;
+        }
+        old
+    }
+
+    /// Forgets everything, as if `x` had been pushed `len` times.
+    pub(crate) fn fill(&mut self, x: T) {
+        self.buf.fill(x);
+    }
+}

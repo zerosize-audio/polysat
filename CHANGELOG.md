@@ -37,3 +37,5 @@ the API.
 - Lean proofs on Mathlib of the analysis behind section 11, in `proofs/analysis`.
 - `examples/compare.rs` sets polysat against `tanh`, `tanh` with ADAA and a hard clipper on the same
   filters.
+- Faster: delay lines step without a division and write once, and the moving averages resync from a sum
+  kept on the way, so no sample costs more than another. `examples/cost.rs` measures the time per sample.
