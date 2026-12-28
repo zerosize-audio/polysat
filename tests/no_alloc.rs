@@ -39,7 +39,7 @@ fn processing_setting_and_resetting_do_not_allocate() {
         let before = CALLS.get();
         let mut sum = 0.0;
         for block in 0..200_u16 {
-            // From far below the range to far above it, so that the ceiling's queue fills and empties.
+            // From far below the range to far above it.
             let level = 10f32.powi(i32::from(block % 5) - 2);
             for (n, (l, r)) in left.iter_mut().zip(&mut right).enumerate() {
                 *l = level * (n as f32 * 0.3).sin();
@@ -49,14 +49,13 @@ fn processing_setting_and_resetting_do_not_allocate() {
                 drive_db: f64::from(block % 37),
                 even: f64::from(block % 11) * 0.05 - 0.25,
                 cutoff_hz: f64::from(block % 3) * 100.0,
-                release_ms: f64::from(block % 13),
                 auto_level: block % 7 < 4,
                 ..Params::default()
             };
             mono.set_params(p);
             stereo.set_params(p);
             mid_side.set_params(p, Params::default());
-            sum += mono.process(f64::from(level)) + mono.take_ceiling_db() + stereo.make_up_db();
+            sum += mono.process(f64::from(level)) + mono.take_levelling_db() + stereo.make_up_db();
             mono.process_block(&mut left);
             stereo.process_block(&mut left, &mut right);
             mid_side.process_block(&mut left, &mut right);

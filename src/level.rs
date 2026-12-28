@@ -1,4 +1,4 @@
-//! The level that the curve and the ceiling take, and the gain that gives it back.
+//! The level that the curve and the leveller take, and the gain that gives it back.
 //!
 //! See `MATH_SPEC.md`, section 7.
 
@@ -15,15 +15,42 @@ const CREST: f64 = 5.2;
 /// make-up gain rests at 1, so silence is not turned up.
 const FLOOR: f64 = 5e-8;
 
+/// The mean of `x^i` for amplitudes with the density `(1 - x^2)^((crest - 3) / 2)`. It is zero for
+/// an odd `i`.
+fn moments<const N: usize>(crest: f64) -> [f64; N] {
+    let mut moments = [0.0; N];
+    moments[0] = 1.0;
+    for i in (2..N).step_by(2) {
+        moments[i] = moments[i - 2] * (i - 1) as f64 / (crest + (i - 2) as f64);
+    }
+    moments
+}
+
+/// The peak that the leveller lets through of a steady signal with this peak, both as parts of
+/// the range. `scale` is the leveller's and `eighth` the signal's mean eighth power over its peak's.
+pub(crate) fn let_through(peak: f64, scale: f64, eighth: f64) -> f64 {
+    (peak * (1.0 + scale * eighth * peak.powi(8)).powf(-0.125)).min(1.0)
+}
+
 /// Mean power behind the curve over the mean power before it, with the drive taken off again, for
-/// a signal of the given peak whose peak power is `crest` times its mean power.
+/// a signal of the given peak whose peak power is `crest` times its mean power. `scale` is the
+/// leveller's.
 ///
-/// Exact for amplitudes with the density `(1 - x^2)^((crest - 3) / 2)`. A sine is `crest = 2`.
-pub(crate) fn power_ratio(order: Order, odd: f64, bias: f64, drive: f64, peak: f64, crest: f64) -> f64 {
+/// Exact for amplitudes with the density `(1 - x^2)^((crest - 3) / 2)` at a steady level. A sine
+/// is `crest = 2`.
+pub(crate) fn power_ratio(
+    order: Order,
+    [odd, bias, drive]: [f64; 3],
+    peak: f64,
+    crest: f64,
+    scale: f64,
+) -> f64 {
     const TERMS: usize = 32;
     let n = order.n();
-    // S(a x) = sum of c[j] x^j, where `a` is what the ceiling lets through.
-    let a = (drive * peak).min(1.0 - bias.abs());
+    let moments: [f64; 2 * TERMS] = moments(crest);
+    // S(a x) = sum of c[j] x^j, where `a` is what the leveller lets through.
+    let range = 1.0 - bias.abs();
+    let a = range * let_through(drive * peak / range, scale, moments[8]);
     let mut c = [0.0; TERMS];
     let mut binomial = 1.0; // of (1 - t^2)^n
     for k in 0..=n {
@@ -40,12 +67,6 @@ pub(crate) fn power_ratio(order: Order, odd: f64, bias: f64, drive: f64, peak: f
             }
             term *= bias / a * j as f64 / (m - j + 1) as f64;
         }
-    }
-    // The mean of x^i, which is zero for an odd i.
-    let mut moments = [0.0; 2 * TERMS];
-    moments[0] = 1.0;
-    for i in (2..moments.len()).step_by(2) {
-        moments[i] = moments[i - 2] * (i - 1) as f64 / (crest + (i - 2) as f64);
     }
     let mean: f64 = c.iter().zip(&moments).map(|(c, m)| c * m).sum();
     let power: f64 = (1..TERMS)
@@ -128,11 +149,11 @@ impl Follower {
 
 /// The factor that a change of the settings puts on the power behind the curve, for a signal of
 /// this peak. Settings are the drive, the bias and `odd`.
-pub(crate) fn change(order: Order, [from, to]: [[f64; 3]; 2], peak: f64) -> f64 {
+pub(crate) fn change(order: Order, [from, to]: [[f64; 3]; 2], peak: f64, scale: f64) -> f64 {
     if peak < 1e-9 {
         return 1.0;
     }
-    let ratio = |[drive, bias, odd]: [f64; 3]| power_ratio(order, odd, bias, drive, peak, CREST);
+    let ratio = |[drive, bias, odd]: [f64; 3]| power_ratio(order, [odd, bias, drive], peak, CREST, scale);
     ratio(to) / ratio(from)
 }
 
@@ -148,7 +169,8 @@ mod tests {
             for (odd, bias) in [(1.0, 0.0), (1.0, 0.3), (0.6, -0.5), (0.0, 0.2)] {
                 for (drive, peak) in [(0.01, 0.5), (1.0, 0.27), (8.0, 0.27), (60.0, 1.0)] {
                     let curve = Curve::new(order, odd, bias);
-                    let a = curve.range().min(drive * peak);
+                    let scale = 10_f64.powf(1.2) * 128.0 / 35.0;
+                    let a = curve.range() * let_through(drive * peak / curve.range(), scale, 35.0 / 128.0);
                     let (mut sum, mut squares) = (0.0, 0.0);
                     for i in 0..1024 {
                         let y = curve.eval(a * (TAU * f64::from(i) / 1024.0).sin());
@@ -156,7 +178,7 @@ mod tests {
                         squares += y * y / 1024.0;
                     }
                     let want = (squares - sum * sum) / (drive * peak).powi(2) * 2.0;
-                    let got = power_ratio(order, odd, bias, drive, peak, 2.0);
+                    let got = power_ratio(order, [odd, bias, drive], peak, 2.0, scale);
                     let db = 10.0 * (got / want).log10();
                     assert!(db.abs() < 1e-3, "{order:?} {odd} {bias} {drive} {peak}: off by {db} dB");
                 }

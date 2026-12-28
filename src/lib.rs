@@ -2,8 +2,9 @@
 //!
 //! The curve is a polynomial of degree `2M - 1` and runs at `M` times the sample rate, so
 //! its highest harmonic of a 24 kHz input still folds above 20 kHz. A polynomial is not
-//! bounded, so a look-ahead ceiling turns the level down before a peak would leave the
-//! range where the curve is valid. Everything else is linear. `MATH_SPEC.md` has the maths.
+//! bounded, so a leveller turns the level down before a peak would leave the range where the
+//! curve is valid. Its gain is made from a polynomial of the signal too, so it adds no
+//! aliasing of its own. Everything else is linear. `MATH_SPEC.md` has the maths.
 //!
 //! A [`Config`] is what fixes the latency and the memory: make the saturator from it once,
 //! when the host gives the sample rate. [`Params`] are the knobs. They may change before any
@@ -13,7 +14,7 @@
 //! use polysat::{Config, Params, Saturator};
 //!
 //! let config = Config::new(48_000.0);
-//! assert_eq!(config.latency(), 161); // report it to the host
+//! assert_eq!(config.latency(), 113); // report it to the host
 //! let mut sat = Saturator::new(config, Params { drive_db: 6.0, even: 0.1, ..Params::default() });
 //!
 //! let mut block = [0.0_f32; 256];
@@ -30,7 +31,7 @@
 #[doc = include_str!("../README.md")]
 struct Readme;
 
-mod ceiling;
+mod average;
 mod curve;
 mod halfband;
 mod level;
@@ -40,7 +41,6 @@ pub mod verify_targets;
 
 pub use curve::{Curve, Order};
 
-use ceiling::Ceiling;
 use halfband::{Down2, STAGES, Up2};
 use level::Follower;
 use leveller::Leveller;
@@ -55,35 +55,33 @@ pub struct Config {
     pub sample_rate: f64,
     /// Hardness of the curve and the oversampling that it needs.
     pub order: Order,
-    /// Look-ahead of the ceiling, up to 100 ms. A longer one is smoother and adds latency.
-    pub lookahead_ms: f64,
+    /// The length of the window that the leveller averages over, up to 100 ms. A longer one is
+    /// cleaner on dense material. Half of it is latency.
+    pub window_ms: f64,
     /// How long a change of [`Params`] takes to arrive. 0 changes them at once.
     pub smoothing_ms: f64,
-    /// `Some(margin)` keeps the signal in the curve's range with a leveller instead of the
-    /// ceiling. It brings a loud sine `margin` dB below the top of the range, with a gain made
-    /// from the eighth power of the signal, which has no residue of its own and bounds every
-    /// input (`MATH_SPEC.md`, section 11). 3 dB suits most sounds. Its latency is half the
-    /// look-ahead, where the ceiling's is all of it. A longer look-ahead makes it cleaner on
-    /// dense material, at that cost in latency. `None` keeps the ceiling.
-    pub leveller_db: Option<f64>,
+    /// How far below the top of the curve's range the leveller brings a loud sine, from 0 to
+    /// 24 dB. Sounds with a higher crest come closer to the top, and nothing passes it
+    /// (`MATH_SPEC.md`, section 4). 3 dB suits most sounds.
+    pub margin_db: f64,
 }
 
 /// The lengths that follow from a [`Config`].
 struct Layout {
     stages: usize,
     top_rate: f64,
-    /// Length of each of the ceiling's four averages, at the top rate.
+    /// Length of each of the leveller's four averages, at the top rate.
     box_len: usize,
-    /// The delay of the ceiling, or of the leveller if there is one, at the top rate.
+    /// The delay of the leveller, at the top rate.
     delay: usize,
     latency: usize,
 }
 
 impl Config {
-    /// Order 7, a look-ahead of 2 ms, and 20 ms for a change of the settings.
+    /// Order 7, a window of 2 ms, a margin of 3 dB, and 20 ms for a change of the settings.
     #[must_use]
     pub const fn new(sample_rate: f64) -> Self {
-        Self { sample_rate, order: Order::Seven, lookahead_ms: 2.0, smoothing_ms: 20.0, leveller_db: None }
+        Self { sample_rate, order: Order::Seven, window_ms: 2.0, smoothing_ms: 20.0, margin_db: 3.0 }
     }
 
     /// The delay from input to output, in samples, of every saturator made from this.
@@ -96,7 +94,7 @@ impl Config {
         self.layout().latency
     }
 
-    /// The highest frequency below which nothing aliases while the ceiling is at rest: 0.425
+    /// The highest frequency below which nothing aliases: 0.425
     /// of the sample rate, where the first filter's pass-band ends. 20.4 kHz at 48 kHz and
     /// 18.7 kHz at 44.1 kHz.
     #[must_use]
@@ -109,20 +107,22 @@ impl Config {
         let stages = self.order.stages();
         let ratio = 1_usize << stages;
         let top_rate = self.sample_rate * ratio as f64;
-        // The ceiling's delay is the smallest that covers its averages and makes the delay of
-        // the whole chain a whole number of samples.
-        let lookahead_ms =
-            if self.lookahead_ms.is_finite() { self.lookahead_ms.clamp(0.0, 100.0) } else { 2.0 };
-        let box_len = (lookahead_ms * 0.25e-3 * top_rate).round().max(2.0) as usize;
+        // The leveller's delay is the smallest that centres its window on the audio and makes
+        // the delay of the whole chain a whole number of samples.
+        let window_ms = if self.window_ms.is_finite() { self.window_ms.clamp(0.0, 100.0) } else { 2.0 };
+        let box_len = (window_ms * 0.25e-3 * top_rate).round().max(2.0) as usize;
         let fractional = halfband::fractional_delay(stages);
-        let shortest =
-            if self.leveller_db.is_some() { Leveller::<1>::delay(box_len) } else { 4 * box_len - 2 };
-        let delay = verify_targets::ceiling_delay(shortest, fractional, ratio - 1);
+        let delay = verify_targets::aligned_delay(Leveller::<1>::delay(box_len), fractional, ratio - 1);
         let latency = halfband::base_delay() + (delay + fractional) / ratio;
         Layout { stages, top_rate, box_len, delay, latency }
     }
 
     /// The length of a change of the settings, in samples at `rate`.
+    /// The margin, inside its range.
+    fn margin(&self) -> f64 {
+        if self.margin_db.is_finite() { self.margin_db.clamp(0.0, 24.0) } else { 3.0 }
+    }
+
     fn smoothing(&self, rate: f64) -> usize {
         let ms = if self.smoothing_ms.is_finite() { self.smoothing_ms.clamp(0.0, 1000.0) } else { 20.0 };
         (ms * 1e-3 * rate).round() as usize
@@ -134,9 +134,11 @@ impl Config {
 /// Levels are relative to the top of the curve's range.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Params {
-    /// Gain into the curve, up to ±120 dB. At 0 dB a full-scale peak just reaches the top of
-    /// the range, and above that the ceiling holds it there. The same gain is taken off
-    /// behind the curve, so the drive changes the colour and not the level of quiet signals.
+    /// Gain into the curve, up to ±120 dB. At 0 dB a full-scale peak would just reach the top
+    /// of the range. The leveller starts to turn loud passages down some 10 dB below that and
+    /// holds them [`Config::margin_db`] below the top however high the drive. The same gain is
+    /// taken off behind the curve, so the drive changes the colour and not the level of quiet
+    /// signals.
     pub drive_db: f64,
     /// Amount of the odd curve, `0.0..=1.0`.
     pub odd: f64,
@@ -150,9 +152,7 @@ pub struct Params {
     pub balance: f64,
     /// Gain of the output.
     pub output_db: f64,
-    /// How quickly the ceiling lets go after a peak.
-    pub release_ms: f64,
-    /// Gives back the level that the curve and the ceiling take, so that the drive changes the
+    /// Gives back the level that the curve and the leveller take, so that the drive changes the
     /// colour and not the loudness. It follows the sound over 3 s, and a new setting of the drive
     /// is met by calculation, at once.
     pub auto_level: bool,
@@ -168,7 +168,6 @@ impl Default for Params {
             sat_gain_db: 0.0,
             balance: 1.0,
             output_db: 0.0,
-            release_ms: 80.0,
             auto_level: false,
         }
     }
@@ -189,7 +188,6 @@ impl Params {
             sat_gain_db: or(self.sat_gain_db, d.sat_gain_db).min(120.0),
             balance: or(self.balance, d.balance).clamp(0.0, 1.0),
             output_db: or(self.output_db, d.output_db).min(120.0),
-            release_ms: or(self.release_ms, d.release_ms).max(0.0),
             auto_level: self.auto_level,
         }
     }
@@ -255,14 +253,7 @@ impl<const N: usize> Ramp<N> {
     }
 }
 
-/// What runs at the top rate, for `C` channels that share one gain of the ceiling.
-/// What keeps the signal in the curve's range.
-#[derive(Clone, Debug)]
-enum Guard<const C: usize> {
-    Ceiling(Ceiling<C>),
-    Leveller(Leveller<C>),
-}
-
+/// What runs at the top rate, for `C` channels that share one gain of the leveller.
 #[derive(Clone, Debug)]
 struct Core<const C: usize> {
     /// What moves at the top rate: the drive, the bias, `odd`, the gain behind the curve, the
@@ -274,10 +265,11 @@ struct Core<const C: usize> {
     drain: f64,
     low_delay: Delay<[f64; C]>,
     inv_drive: f64,
-    /// The top of the curve's range at the previous sample.
-    range: f64,
-    guard: Guard<C>,
-    /// `1 / drive` and the bias, delayed as the ceiling delays the audio. A sample then meets
+    leveller: Leveller<C>,
+    /// What the leveller multiplies its mean by, for the level that a change of the settings
+    /// is expected to bring.
+    scale: f64,
+    /// `1 / drive` and the bias, delayed as the leveller delays the audio. A sample then meets
     /// the gain and the curve that it was measured for.
     late: Delay<[f64; 2]>,
     curve: Curve,
@@ -308,11 +300,7 @@ impl<const C: usize> Core<C> {
         }
 
         let high = std::array::from_fn(|c| drive * (x[c] - self.low[c]));
-        let (gain, delayed) = match &mut self.guard {
-            Guard::Ceiling(ceiling) => ceiling.process(high, self.range),
-            Guard::Leveller(leveller) => leveller.process(high, 1.0 - bias.abs()),
-        };
-        self.range = 1.0 - bias.abs();
+        let (gain, delayed) = self.leveller.process(high, 1.0 - bias.abs());
         let [inv_drive, bias] = self.late.push([self.inv_drive, bias]);
         self.min_gain = self.min_gain.min(gain);
 
@@ -352,7 +340,7 @@ impl<const C: usize> Core<C> {
         let to = [target[0], target[1], target[2]];
         let from = [drive, bias, odd];
         if !same(&from, &to) {
-            let factor = level::change(order, [from, to], self.follower.peak());
+            let factor = level::change(order, [from, to], self.follower.peak(), self.scale);
             self.follower.expect(factor, self.knobs.len);
         }
         self.knobs.send(target);
@@ -362,13 +350,9 @@ impl<const C: usize> Core<C> {
         self.knobs.arrive();
         let [drive, bias, ..] = self.knobs.now;
         self.inv_drive = 1.0 / drive;
-        self.range = 1.0 - bias.abs();
         self.low = [0.0; C];
         self.low_delay.fill([0.0; C]);
-        match &mut self.guard {
-            Guard::Ceiling(ceiling) => ceiling.reset(),
-            Guard::Leveller(leveller) => leveller.reset(),
-        }
+        self.leveller.reset();
         self.late.fill([self.inv_drive, bias]);
         self.dc = [0.0; C];
         self.follower.reset();
@@ -409,7 +393,7 @@ impl Sample for f64 {
     }
 }
 
-/// `C` channels with the same settings and one gain of the ceiling, from the sample rate to the
+/// `C` channels with the same settings and one gain of the leveller, from the sample rate to the
 /// top rate and back.
 #[derive(Clone, Debug)]
 struct Chain<const C: usize> {
@@ -428,7 +412,6 @@ struct Chain<const C: usize> {
 impl<const C: usize> Chain<C> {
     fn new(config: Config, params: Params) -> Self {
         let Layout { stages, top_rate, box_len, delay, latency } = config.layout();
-        let margin = config.leveller_db.map(|db| if db.is_finite() { db.clamp(0.0, 24.0) } else { 3.0 });
         let params = params.sanitized();
         let (knobs, split, mix) = Self::targets(&params, top_rate);
         let [drive, bias, odd, ..] = knobs;
@@ -450,11 +433,8 @@ impl<const C: usize> Chain<C> {
                 drain: 1.0 - (-TAU * 20.0 / top_rate).exp(),
                 low_delay: Delay::new(delay, [0.0; C]),
                 inv_drive: 1.0 / drive,
-                range: 1.0 - bias.abs(),
-                guard: match margin {
-                    Some(db) => Guard::Leveller(Leveller::new(box_len, db, delay)),
-                    None => Guard::Ceiling(Ceiling::new(box_len, delay, params.release_ms * 1e-3 * top_rate)),
-                },
+                leveller: Leveller::new(box_len, config.margin(), delay),
+                scale: leveller::scale(config.margin()),
                 late: Delay::new(delay, [1.0 / drive, bias]),
                 curve: Curve::new(config.order, odd, bias),
                 dc: [0.0; C],
@@ -485,11 +465,6 @@ impl<const C: usize> Chain<C> {
             return;
         }
         let (knobs, split, mix) = Self::targets(&params, self.top_rate);
-        if params.release_ms.to_bits() != self.params.release_ms.to_bits()
-            && let Guard::Ceiling(ceiling) = &mut self.core.guard
-        {
-            ceiling.set_release(params.release_ms * 1e-3 * self.top_rate);
-        }
         if !same(&knobs, &self.core.knobs.target) {
             self.core.send(self.config.order, knobs);
         }
@@ -508,12 +483,12 @@ impl<const C: usize> Chain<C> {
         self.mix.arrive();
     }
 
-    fn ceiling_db(&self) -> f64 {
+    fn levelling_db(&self) -> f64 {
         20.0 * self.core.min_gain.log10()
     }
 
-    fn take_ceiling_db(&mut self) -> f64 {
-        let db = self.ceiling_db();
+    fn take_levelling_db(&mut self) -> f64 {
+        let db = self.levelling_db();
         self.core.min_gain = 1.0;
         db
     }
@@ -569,7 +544,7 @@ macro_rules! chain_methods {
         /// called before every block with the host's automation. Settings that are already in
         /// force cost a comparison, and a new drive, `odd` or `even` about a microsecond.
         ///
-        /// The latency does not change, and neither does the promise of the ceiling: a sample
+        /// The latency does not change, and neither does the promise of the leveller: a sample
         /// meets the drive and the curve that it was measured for.
         pub fn set_params(&mut self, params: Params) {
             self.0.set_params(params);
@@ -594,17 +569,18 @@ macro_rules! chain_methods {
             self.0.core.peak
         }
 
-        /// The lowest gain that the ceiling has applied since the last `reset` or
-        /// [`take_ceiling_db`](Self::take_ceiling_db), in dB. 0 means that it has not moved.
+        /// The lowest gain that the leveller has applied since the last `reset` or
+        /// [`take_levelling_db`](Self::take_levelling_db), in dB. It is 0 before any sound and
+        /// a small fraction of a decibel for quiet ones.
         #[must_use]
-        pub fn ceiling_db(&self) -> f64 {
-            self.0.ceiling_db()
+        pub fn levelling_db(&self) -> f64 {
+            self.0.levelling_db()
         }
 
-        /// [`ceiling_db`](Self::ceiling_db), and starts measuring afresh. For a meter: call it once
-        /// per block or per frame of the display.
-        pub fn take_ceiling_db(&mut self) -> f64 {
-            self.0.take_ceiling_db()
+        /// [`levelling_db`](Self::levelling_db), and starts measuring afresh. For a meter: call
+        /// it once per block or per frame of the display.
+        pub fn take_levelling_db(&mut self) -> f64 {
+            self.0.take_levelling_db()
         }
 
         /// The gain that [`Params::auto_level`] applies now, in dB.
@@ -641,7 +617,7 @@ impl Saturator {
 
 /// Left and right with the same settings.
 ///
-/// The ceiling and the make-up gain are the same for both, so a loud side does not move the
+/// The leveller's gain and the make-up gain are the same for both, so a loud side does not move the
 /// stereo image.
 #[derive(Clone, Debug)]
 pub struct Stereo(Chain<2>);

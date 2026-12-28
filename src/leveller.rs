@@ -1,21 +1,25 @@
 //! The leveller: a gain made from a power of the signal, with nothing in its path that depends
 //! on where the samples fall.
 //!
-//! See `MATH_SPEC.md`, section 11. The ceiling reads peaks off the samples, with `abs`, a maximum
-//! and a sliding minimum. None of them is a polynomial, so their output has images around the
-//! multiples of the rate, and no filter at that rate removes those (Theorems 1 and 2): the
-//! residue of a moving ceiling. The leveller's detector is a polynomial, the eighth power. Its
-//! gain keeps every input below the threshold (Theorem 3), so it takes the ceiling's place.
+//! See `MATH_SPEC.md`, section 4. A gain read off the peaks of the samples, with `abs`, a maximum
+//! or a threshold, has images of its detector in it that no smoothing removes. This detector is a
+//! polynomial, the eighth power. Its gain keeps every input below the threshold (Theorem 3).
 
-use crate::{ceiling::BoxAverage, ring::Delay};
+use crate::{average::MovingAverage, ring::Delay};
 
 /// The mean of the eighth power of a sine of peak 1.
 const SINE_POWER: f64 = 35.0 / 128.0;
 
+/// What the mean eighth power is multiplied by, for a loud sine to land `margin_db` below the
+/// threshold.
+pub(crate) fn scale(margin_db: f64) -> f64 {
+    10_f64.powf(0.4 * margin_db) / SINE_POWER
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct Leveller<const C: usize> {
     /// Four moving averages in a row: a positive kernel `4 * box_len - 3` long.
-    boxes: [BoxAverage; 4],
+    boxes: [MovingAverage; 4],
     /// Each sample with its own power, delayed together.
     delay: Delay<([f64; C], f64)>,
     /// What the mean eighth power is multiplied by before 1 is added.
@@ -35,14 +39,14 @@ impl<const C: usize> Leveller<C> {
     pub(crate) fn new(box_len: usize, margin_db: f64, delay: usize) -> Self {
         assert!(box_len >= 2 && delay >= Self::delay(box_len), "the delay covers half the kernel");
         Self {
-            boxes: std::array::from_fn(|_| BoxAverage::filled(box_len, 0.0)),
+            boxes: std::array::from_fn(|_| MovingAverage::new(box_len)),
             delay: Delay::new(delay, ([0.0; C], 0.0)),
-            scale: 10_f64.powf(0.4 * margin_db) / SINE_POWER,
+            scale: scale(margin_db),
         }
     }
 
     pub(crate) fn reset(&mut self) {
-        self.boxes.iter_mut().for_each(BoxAverage::reset);
+        self.boxes.iter_mut().for_each(MovingAverage::reset);
         self.delay.fill(([0.0; C], 0.0));
     }
 

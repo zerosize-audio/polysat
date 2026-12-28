@@ -157,15 +157,13 @@ fn main() {
         }
     }
     for order in [Order::Three, Order::Seven, Order::Fifteen] {
-        for (name, leveller_db) in
-            [("polysat with ceiling alone", None), ("polysat with leveller", Some(3.0))]
-        {
-            for drive_db in drives {
-                let config = Config { order, leveller_db, ..Config::new(RATE) };
-                let mut sat = Saturator::new(config, Params { drive_db, ..Params::default() });
-                let (y, ns) = timed(&x, |v| sat.process(v));
-                row(name, order.n() + 1, drive_db, &y, ns);
-            }
+        for drive_db in drives {
+            let mut sat = Saturator::new(
+                Config { order, ..Config::new(RATE) },
+                Params { drive_db, ..Params::default() },
+            );
+            let (y, ns) = timed(&x, |v| sat.process(v));
+            row("polysat", order.n() + 1, drive_db, &y, ns);
         }
     }
 }

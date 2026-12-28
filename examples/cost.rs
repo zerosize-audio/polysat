@@ -1,4 +1,4 @@
-//! Time per sample of every order, with the ceiling and with the leveller: the fastest of 15 runs
+//! Time per sample of every order: the fastest of 15 runs
 //! over a second of noise, which is steadier on a shared machine than a mean.
 //!
 //! `cargo run --release --example cost`
@@ -14,10 +14,10 @@ fn main() {
             (seed >> 11) as f64 / (1_u64 << 52) as f64 - 1.0
         })
         .collect();
-    println!("order,guard,ns/sample");
+    println!("order,ns/sample");
     for order in [Order::Three, Order::Seven, Order::Fifteen] {
-        for (guard, leveller_db) in [("ceiling", None), ("leveller", Some(3.0))] {
-            let config = Config { order, leveller_db, ..Config::new(48_000.0) };
+        {
+            let config = Config { order, ..Config::new(48_000.0) };
             let mut sat = Saturator::new(config, Params { drive_db: 12.0, ..Params::default() });
             let best = (0..15)
                 .map(|_| {
@@ -27,7 +27,7 @@ fn main() {
                     start.elapsed().as_secs_f64() / x.len() as f64 * 1e9
                 })
                 .fold(f64::INFINITY, f64::min);
-            println!("{},{guard},{best:.0}", order.n());
+            println!("{},{best:.0}", order.n());
         }
     }
 }

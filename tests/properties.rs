@@ -69,42 +69,79 @@ fn alias_db(y: &[f64]) -> f64 {
     10.0 * (alias / signal).log10()
 }
 
+/// Sections 1 and 4: neither the curve nor the leveller's gain aliases, whatever the drive.
 #[test]
-fn nothing_aliases_inside_the_range() {
+fn nothing_aliases_at_any_drive() {
     let x = multisine(18_000.0);
     for order in ORDERS {
-        for even in [0.0_f64, 0.2] {
-            // 1 dB below the top of the range, so that the ceiling stays out of it.
-            let drive_db = 20.0 * (1.0 - even).log10() - 1.0;
+        for (drive_db, even) in [(-6.0, 0.0), (0.0, 0.2), (6.0, 0.0), (24.0, 0.0), (24.0, 0.2), (48.0, 0.0)] {
             let mut sat = Saturator::new(config(order), Params { drive_db, even, ..Params::default() });
-            let y = steady_state(&mut sat, &x, 3);
-            assert!(sat.ceiling_db() > -1e-9, "{order:?}: the ceiling moved");
-            let alias = alias_db(&y);
-            assert!(alias < -110.0, "{order:?}, even {even}: {alias:.1} dB of aliasing");
+            let alias = alias_db(&steady_state(&mut sat, &x, 4));
+            assert!(alias < -140.0, "{order:?}, {drive_db} dB, even {even}: {alias:.1} dB of aliasing");
         }
     }
 }
 
+/// Theorem 3: the leveller bounds every peak, with no margin and on what a mean over a window
+/// reads too low.
 #[test]
-fn the_ceiling_keeps_every_peak_in_range() {
+fn the_leveller_keeps_every_peak_in_range() {
     let x = multisine(18_000.0);
     for order in ORDERS {
-        for (drive_db, even) in [(12.0, 0.0), (36.0, 0.0), (36.0, 0.3), (36.0, -0.5)] {
-            let mut sat = Saturator::new(config(order), Params { drive_db, even, ..Params::default() });
-            let y = steady_state(&mut sat, &x, 2);
-            assert!(sat.peak() <= 1.0 + 1e-12, "{order:?}: the curve was given {}", sat.peak());
-            assert!(sat.peak() > 0.999, "{order:?}: the ceiling stopped at {}", sat.peak());
-            assert!(y.iter().all(|v| v.is_finite()));
+        for margin_db in [0.0, 3.0] {
+            for (drive_db, even) in [(12.0, 0.0), (36.0, 0.0), (36.0, 0.3), (36.0, -0.5), (120.0, 0.0)] {
+                let p = Params { drive_db, even, ..Params::default() };
+                let mut sat = Saturator::new(Config { margin_db, ..config(order) }, p);
+                let y = steady_state(&mut sat, &x, 2);
+                assert!(sat.peak() <= 1.0 + 1e-12, "{order:?}: the curve was given {}", sat.peak());
+                assert!(y.iter().all(|v| v.is_finite()));
+            }
+        }
+        let mut next = noise(5);
+        let p = Params { drive_db: 30.0, even: 0.3, ..Params::default() };
+        let mut sat = Saturator::new(Config { margin_db: 0.0, ..config(order) }, p);
+        for n in 0..40_000 {
+            // Bursts, clicks and silence.
+            let x = if n % 977 < 3 {
+                1.0
+            } else if n % 5000 < 2500 {
+                0.2 * (2.0 * next() - 1.0)
+            } else {
+                0.0
+            };
+            sat.process(x);
+        }
+        assert!(sat.peak() <= 1.0 + 1e-12, "{order:?}: peak {}", sat.peak());
+    }
+}
+
+/// A loud sine lands the margin below the top of the range, whatever the drive. A straight curve
+/// shows where: its output is the levelled sine with the drive taken off.
+#[test]
+fn a_loud_sine_lands_at_the_margin() {
+    for order in ORDERS {
+        for margin_db in [3.0, 9.0] {
+            for drive_db in [20.0, 60.0] {
+                let p = Params { drive_db, odd: 0.0, ..Params::default() };
+                let mut sat = Saturator::new(Config { margin_db, ..config(order) }, p);
+                let y: Vec<f64> =
+                    (0..20_000).map(|n| sat.process((TAU * 1000.0 * f64::from(n) / RATE).sin())).collect();
+                let steady = y[15_000..].iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+                let got = 20.0 * steady.log10() + drive_db;
+                assert!((got + margin_db).abs() < 0.1, "{order:?}, {drive_db} dB: at {got:.2} dB");
+            }
         }
     }
 }
 
+/// Far below the range, where the leveller's gain is 1, a straight curve is a pure delay, with or
+/// without a crossover.
 #[test]
-fn a_straight_curve_only_delays() {
+fn a_straight_curve_far_below_the_range_only_delays() {
     let x = multisine(15_000.0);
     for order in ORDERS {
         for cutoff_hz in [0.0, 300.0] {
-            let p = Params { odd: 0.0, drive_db: -6.0, cutoff_hz, ..Params::default() };
+            let p = Params { odd: 0.0, drive_db: -60.0, cutoff_hz, ..Params::default() };
             let mut sat = Saturator::new(config(order), p);
             let latency = sat.latency();
             let y = steady_state(&mut sat, &x, 3);
@@ -174,13 +211,12 @@ fn automation(next: &mut impl FnMut() -> f64, odd: f64, even: f64) -> Params {
         sat_gain_db: 0.0,
         balance: 1.0,
         output_db: 0.0,
-        release_ms: 200.0 * next(),
         auto_level: next() < 0.5,
     }
 }
 
 #[test]
-fn the_ceiling_keeps_every_peak_in_range_while_the_settings_move() {
+fn the_leveller_keeps_every_peak_in_range_while_the_settings_move() {
     let x = multisine(18_000.0);
     for order in ORDERS {
         for smoothing_ms in [0.0, 1.0, 20.0] {
@@ -192,26 +228,26 @@ fn the_ceiling_keeps_every_peak_in_range_while_the_settings_move() {
                 assert!(block.iter().all(|&v| sat.process(v).is_finite()));
             }
             assert!(sat.peak() <= 1.0 + 1e-12, "{order:?}: the curve was given {}", sat.peak());
-            assert!(sat.ceiling_db() < -20.0, "{order:?}: the ceiling was not tried");
+            assert!(sat.levelling_db() < -20.0, "{order:?}: the leveller was not tried");
         }
     }
 }
 
 #[test]
-fn a_straight_curve_only_delays_while_the_settings_move() {
+fn a_straight_curve_far_below_the_range_only_delays_while_the_settings_move() {
     let x = multisine(15_000.0);
     for order in ORDERS {
         let mut next = noise(7);
-        let mut sat = Saturator::new(config(order), Params { odd: 0.0, ..Params::default() });
+        let quiet = Params { odd: 0.0, drive_db: -80.0, ..Params::default() };
+        let mut sat = Saturator::new(config(order), quiet);
         let latency = sat.latency();
         let mut y = Vec::new();
         for block in x.repeat(2).chunks(64) {
-            // The drive stays below the range, so that the ceiling is at rest.
-            let drive_db = -40.0 + 34.0 * next();
+            // The drive stays far below the range, where the leveller's gain is 1.
+            let drive_db = -80.0 + 34.0 * next();
             sat.set_params(Params { drive_db, ..automation(&mut next, 0.0, 0.0) });
             y.extend(block.iter().map(|&v| sat.process(v)));
         }
-        assert!(sat.ceiling_db() > -1e-9, "{order:?}: the ceiling moved");
         let (mut err, mut power) = (0.0, 0.0);
         for n in N..2 * N {
             let want = x[(n - latency) % N];
@@ -255,7 +291,7 @@ fn reset_is_a_new_saturator() {
         used.set_params(p);
         let _ = steady_state(&mut used, &x, 1);
         used.reset();
-        assert!(used.peak() == 0.0 && used.ceiling_db() == 0.0);
+        assert!(used.peak() == 0.0 && used.levelling_db() == 0.0);
         let mut fresh = Saturator::new(config(order), p);
         assert!(x.iter().all(|&v| used.process(v).to_bits() == fresh.process(v).to_bits()), "{order:?}");
     }
@@ -292,22 +328,25 @@ fn blocks_of_f32_and_f64_are_the_samples_one_by_one() {
         stereo.process_block(l, r);
     }
     assert!(left.iter().zip(&right).all(|(l, r)| l.to_bits() == r.to_bits()));
+    // Two channels share one gain, made from the power of both, so the reference has two as well.
+    let mut frames = Stereo::new(Config::new(RATE), p);
+    let want: Vec<f64> = x.iter().map(|&v| frames.process([v, v])[0]).collect();
     let worst = left.iter().zip(&want).map(|(a, b)| (f64::from(*a) - b).abs()).fold(0.0, f64::max);
     assert!(worst < 1e-5, "f32 differs by {worst}");
 }
 
 #[test]
 fn the_latency_is_known_before_anything_is_made() {
-    for (rate, order, lookahead_ms, want) in [
-        (48_000.0, Order::Three, 2.0, Some(158)),
-        (48_000.0, Order::Seven, 2.0, Some(161)),
-        (48_000.0, Order::Fifteen, 2.0, Some(163)),
+    for (rate, order, window_ms, want) in [
+        (48_000.0, Order::Three, 2.0, Some(110)),
+        (48_000.0, Order::Seven, 2.0, Some(113)),
+        (48_000.0, Order::Fifteen, 2.0, Some(115)),
         (44_100.0, Order::Seven, 2.0, None),
         (96_000.0, Order::Seven, 0.5, None),
         (192_000.0, Order::Three, 5.0, None),
     ] {
-        let config = Config { order, lookahead_ms, ..Config::new(rate) };
-        let mut sat = Saturator::new(config, Params { odd: 0.0, drive_db: -6.0, ..Params::default() });
+        let config = Config { order, window_ms, ..Config::new(rate) };
+        let mut sat = Saturator::new(config, Params { odd: 0.0, drive_db: -60.0, ..Params::default() });
         assert_eq!(sat.latency(), config.latency());
         assert!(want.is_none_or(|samples| samples == config.latency()));
         // An impulse comes out that many samples later.
@@ -328,11 +367,12 @@ fn settings_out_of_range_do_no_harm() {
         sat_gain_db: f64::NAN,
         balance: 3.0,
         output_db: f64::NEG_INFINITY,
-        release_ms: -1.0,
         auto_level: true,
     };
-    let mut sat =
-        Saturator::new(Config { lookahead_ms: f64::NAN, smoothing_ms: -3.0, ..Config::new(RATE) }, wild);
+    let mut sat = Saturator::new(
+        Config { window_ms: f64::NAN, margin_db: f64::NAN, smoothing_ms: -3.0, ..Config::new(RATE) },
+        wild,
+    );
     assert_eq!(sat.params(), wild.sanitized());
     assert!((0..2000).all(|n| sat.process(f64::from(n % 7) - 3.0) == 0.0));
     sat.set_params(Params { output_db: 0.0, ..wild });
@@ -414,7 +454,7 @@ fn auto_level_does_not_alias() {
             alias_db(&steady_state(&mut Saturator::new(config(order), p), &x, 40))
         };
         let (with, without) = (alias(true), alias(false));
-        assert!(with < without + 3.0, "{order:?}: {with:.1} dB, {without:.1} dB without");
+        assert!(with < -140.0, "{order:?}: {with:.1} dB, {without:.1} dB without");
     }
 }
 
@@ -428,71 +468,6 @@ fn a_loud_side_does_not_move_the_stereo_image() {
             let [l, r] = stereo.process([v, 0.25 * v]);
             assert!((r - 0.25 * l).abs() < 1e-12);
         }
-        assert!(stereo.ceiling_db() < -10.0 && stereo.peak() <= 1.0 + 1e-12);
-    }
-}
-
-fn levelled(order: Order) -> Config {
-    Config { leveller_db: Some(3.0), ..config(order) }
-}
-
-/// Section 11: with a leveller in place of the ceiling, a driven signal aliases far less.
-#[test]
-fn a_leveller_keeps_a_driven_signal_from_aliasing() {
-    let x = multisine(18_000.0);
-    for order in ORDERS {
-        for drive_db in [6.0, 24.0] {
-            let p = Params { drive_db, ..Params::default() };
-            let with = alias_db(&steady_state(&mut Saturator::new(levelled(order), p), &x, 4));
-            let without = alias_db(&steady_state(&mut Saturator::new(config(order), p), &x, 4));
-            assert!(with < -140.0, "{order:?} at {drive_db} dB: aliasing at {with:.1} dB");
-            assert!(with < without - 30.0, "{order:?} at {drive_db} dB: {with:.1} against {without:.1} dB");
-        }
-    }
-}
-
-/// The leveller's delay is part of the latency: far below the range, where its gain is 1, a
-/// straight curve is a pure delay, with or without a crossover.
-#[test]
-fn a_leveller_far_below_the_range_only_delays() {
-    let x = multisine(15_000.0);
-    for order in ORDERS {
-        for cutoff_hz in [0.0, 300.0] {
-            let p = Params { odd: 0.0, drive_db: -60.0, cutoff_hz, ..Params::default() };
-            let mut sat = Saturator::new(levelled(order), p);
-            let latency = sat.latency();
-            assert!(latency < Saturator::new(config(order), p).latency());
-            let y = steady_state(&mut sat, &x, 3);
-            let (mut err, mut power) = (0.0, 0.0);
-            for n in 0..N {
-                let want = x[(n + N - latency % N) % N];
-                err += (y[n] - want).powi(2);
-                power += want * want;
-            }
-            let db = 10.0 * (err / power).log10();
-            assert!(db < -100.0, "{order:?}, cutoff {cutoff_hz}: differs from a delay by {db:.1} dB");
-        }
-    }
-}
-
-/// Theorem 3: the leveller alone bounds every peak, with no margin.
-#[test]
-fn a_leveller_keeps_every_peak_in_range() {
-    let mut next = noise(5);
-    for order in ORDERS {
-        let p = Params { drive_db: 30.0, even: 0.3, ..Params::default() };
-        let mut sat = Saturator::new(Config { leveller_db: Some(0.0), ..config(order) }, p);
-        for n in 0..40_000 {
-            // Bursts, clicks and silence: what a mean over a window reads too low.
-            let x = if n % 977 < 3 {
-                1.0
-            } else if n % 5000 < 2500 {
-                0.2 * (2.0 * next() - 1.0)
-            } else {
-                0.0
-            };
-            sat.process(x);
-        }
-        assert!(sat.peak() <= 1.0 + 1e-12, "{order:?}: peak {}", sat.peak());
+        assert!(stereo.levelling_db() < -10.0 && stereo.peak() <= 1.0 + 1e-12);
     }
 }

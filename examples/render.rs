@@ -3,7 +3,7 @@
 //! `cargo run --release --example render -- in.f64 out.f64 48000 drive_db=6 even=0.1 order=7`
 //!
 //! The files are raw mono little-endian `f64`. Prints the latency in samples, the time per
-//! sample in nanoseconds, how much of its range the curve was given and the lowest gain of the ceiling in dB.
+//! sample in nanoseconds, how much of its range the curve was given and the lowest gain of the leveller in dB.
 
 use polysat::{Config, Order, Params, Saturator};
 use std::{env, error::Error, fs, time::Instant};
@@ -34,9 +34,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             "sat_gain_db" => p.sat_gain_db = v,
             "balance" => p.balance = v,
             "output_db" => p.output_db = v,
-            "release_ms" => p.release_ms = v,
-            "lookahead_ms" => config.lookahead_ms = v,
-            "leveller_db" => config.leveller_db = Some(v),
+            "window_ms" => config.window_ms = v,
+            "margin_db" => config.margin_db = v,
             _ => return Err(format!("unknown setting {key}").into()),
         }
     }
@@ -46,6 +45,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     let y: Vec<f64> = x.iter().map(|&v| sat.process(v)).collect();
     let ns = start.elapsed().as_secs_f64() / x.len().max(1) as f64 * 1e9;
     fs::write(output, y.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>())?;
-    println!("{} {ns:.1} {:.6} {:.2}", sat.latency(), sat.peak(), sat.ceiling_db());
+    println!("{} {ns:.1} {:.6} {:.2}", sat.latency(), sat.peak(), sat.levelling_db());
     Ok(())
 }
