@@ -13,8 +13,8 @@ open Trusted.MirAst Trusted.MirSemantics
 /-- A Rust `usize` runtime value holding the natural number `n`. -/
 def usizeOf (n : Nat) : Val := .scalar ⟨.isize, false, BitVec.ofNat 128 n⟩
 
-/-- `ceiling_delay(shortest, fractional, 2ᵏ - 1)` yields `d` with
-* `shortest ≤ d` (the ceiling's gain has settled before the peak arrives),
+/-- `aligned_delay(shortest, fractional, 2ᵏ - 1)` yields `d` with
+* `shortest ≤ d` (the window of the leveller reaches the sample that it is centred on),
 * `d < shortest + 2ᵏ` (no later than it has to be), and
 * `(d + fractional) mod 2ᵏ = 0` (the whole chain delays by a whole number of samples). -/
 def delayOk (shortest fractional k : Nat) (cm : CallerMemory) : TerminalOut → Prop
@@ -42,7 +42,7 @@ noncomputable def Named (p : Program) (defId : DefId) (name : String) : Prop :=
 
 /-- The contract, for `shortest`, `fractional` below 2⁶² and every ratio `2ᵏ` up to 2⁶². -/
 noncomputable def helpersPost (p : Program) : Prop :=
-  Named p 0 "rust-path-v1::ceiling_delay" ∧
+  Named p 0 "rust-path-v1::aligned_delay" ∧
     ∀ s f k : Nat, s < Nat.pow 2 62 → f < Nat.pow 2 62 → k ≤ 62 →
       Total p 0 [usizeOf s, usizeOf f, usizeOf (Nat.pow 2 k - 1)] (delayOk s f k)
 

@@ -190,7 +190,7 @@ abbrev Exact (d : DefId) (args : List Val) (cm : CallerMemory) (out : Val) : Pro
 abbrev uTy : MirTy := .int .isize false
 abbrev ck (v : SymValV2) (t : MirTy) : SymObligationV2 := .checkVal v t
 
-/-! ## `ceiling_delay` -/
+/-! ## `aligned_delay` -/
 
 abbrev eA : SymValV2 := .binOp .add (.arg 0) (.arg 1)
 abbrev eB : SymValV2 := .binOp .add eA (.arg 2)

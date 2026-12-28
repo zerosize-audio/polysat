@@ -39,8 +39,9 @@ The filters are not ideal, which changes two things:
 - Their stop-bands are designed for about 125 dB, so that is the floor.
 
 Measured on 40 sines up to 18 kHz with the peak 6 dB below the top of the curve's range, the aliasing
-below 20 kHz is −177, −171 and −166 dB for orders 3, 7 and 15 (`docs/aliasing_by_order.csv`). The test
-`nothing_aliases_inside_the_range` holds every order below −110 dB.
+below 20 kHz is −177, −171 and −166 dB for orders 3, 7 and 15 (`docs/aliasing_by_order.csv`). Driven
+36 dB over the range it is −148, −158 and −155 dB (section 11.4). The test
+`nothing_aliases_at_any_drive` holds every order below −140 dB from 6 dB below the range to 48 dB over.
 
 ## 2. The curve
 
@@ -89,56 +90,58 @@ At the top rate, a one-pole low-pass $L$ splits the signal:
 $$x_\text{low} = Lx, \qquad x_\text{high} = x - Lx.$$
 
 The two always sum to $x$. Only $x_\text{high}$ is driven into the curve; $x_\text{low}$ is delayed by
-the ceiling's delay and added back. With `cutoff_hz = 0` there is no split: $x_\text{low}$ drains to
+the leveller's delay and added back. With `cutoff_hz = 0` there is no split: $x_\text{low}$ drains to
 zero with a 20 Hz pole, and the two still sum to $x$ while it does.
 
 With a straight curve ($o = 0$) the whole chain is a pure delay. The test
-`a_straight_curve_only_delays` holds the difference below −100 dB with and without the split.
+`a_straight_curve_far_below_the_range_only_delays` holds the difference below −100 dB with and without
+the split.
 
 One pole is the simplest split whose two halves sum back to the input exactly.
 
-## 4. The ceiling
+## 4. The leveller
 
-The ceiling is a gain $g[n] \le 1$ with $|g[n]\,x[n-D]| \le \theta$, where $\theta = 1 - |b|$.
-Section 6 lets $b$, and with it $\theta$, move. The steps below are written for that: $\theta[n]$ is
-the threshold that belongs to the sample $x[n]$.
+A polynomial is not bounded, so something in front of the curve has to keep the signal inside
+$[-\theta, \theta]$, where $\theta = 1 - |b|$. Here it is a gain whose detector is a polynomial too.
+Section 11 says why that matters. Section 6 lets $b$, and with it $\theta$, move: $\theta[n]$ is the
+threshold that belongs to the sample $x[n]$.
 
-1. **Level.** $\ell[n] \ge |x[n-1]|$. At a local peak it is the vertex of the parabola through the
-   peak and its two neighbours, which is never below the peak sample.
-2. **Need.** $r[n] = \min(1,\ \theta[n-1]/\ell[n])$, the threshold of the sample that $\ell[n]$ measures.
-3. **Release.** $e[n] = \min\big(r[n],\ e[n-1] + \rho\,(1 - e[n-1])\big)$. So $e[n] \le r[n]$.
-4. **Hold.** $m[n] = \min_{0 \le i < D} e[n-i]$.
-5. **Smooth.** $g[n] = \sum_{j=0}^{4K-4} w_j\,m[n-j]$, where $w$ is four moving averages of length $K$
-   in a row: $w_j \ge 0$ and $\sum w_j = 1$.
+With $p = 4$, a positive kernel $K$ of sum 1 (four moving averages, $4L-3$ samples long, delay
+$\Delta = 2(L-1)$) and a constant $c$, let $u[n] = (x[n]/\theta[n])^{2p}$ and
 
-**The bound.** Let $D \ge 4K-3$. For every $j$ in the sum, the window of $m[n-j]$ covers the indices
-$n-j-D+1$ to $n-j$. It contains $n-D+1$, because $0 \le j \le D-1$. Hence
+$$g[n] = \Big(1 + u[n - \Delta] + c \sum_k K[k]\,u[n-k]\Big)^{-1/2p},\qquad y[n] = g[n]\;x[n - \Delta].$$
 
-$$m[n-j] \le e[n-D+1] \le r[n-D+1] \le \frac{\theta[n-D]}{\ell[n-D+1]} \le \frac{\theta[n-D]}{|x[n-D]|},$$
+$c = 10^{2p\mu/20}\cdot\frac{128}{35}$, where $\mu$ is `Config::margin_db` and $\frac{35}{128}$ is the
+mean of $\sin^8$: a loud sine comes out $\mu$ dB below $\theta$, at any level. The test
+`a_loud_sine_lands_at_the_margin` holds that within 0.1 dB at 20 and 60 dB of drive.
 
-and $g[n]$, a weighted mean of such values, is no larger. So $|g[n]\,x[n-D]| \le \theta[n-D]$. ∎
+**Theorem 3.** For every input, $0 < g[n] \le 1$ and $|y[n]| < \theta[n-\Delta]$.
 
-The test `the_ceiling_keeps_every_peak_in_range` drives it 36 dB over at every order.
+*Proof.* $(y/\theta)^{2p} = u[n-\Delta]\,g^{2p} = u[n-\Delta] / (1 + u[n-\Delta] + cS)$ with
+$S \ge 0$. ∎ (Lean: `leveller_bound_always`, `leveller_pos`, `leveller_le_one`.)
 
-**What the ceiling costs.** Section 1 needs the signal that enters the curve to be band-limited to
-$f_s/2$. That signal is now $g \cdot x$, whose band is that of $x$ plus that of $g$.
+The sample's own power in the sum is what makes this hold without a hypothesis. Without it the
+bound needs the mean power over the window to be at least the power, which a click violates. The
+test `the_leveller_keeps_every_peak_in_range` drives it up to 120 dB over at every order, with a
+margin of 0 and of 3 dB, and on clicks and bursts.
 
-- While $g$ is constant, in particular while it is 1, nothing changes and section 1 holds exactly.
-- For programme material below 20 kHz, $g$ may contain up to
-  $\dfrac{M f_s - 20\text{ kHz}}{2M-1} - 20\text{ kHz}$, which is 4.6, 4.3 and 4.1 kHz for orders 3, 7 and
-  15. The spectrum of $w$ is $\operatorname{sinc}^4$ with nulls at multiples of 2 kHz for the default
-  look-ahead of 2 ms, and its envelope is about 69 dB down at 4.6 kHz.
-- The level detector works on samples, and a sampled peak depends on where the samples fall. That makes
-  $g$ differ slightly from one period of a periodic signal to the next, which is the largest residue
-  measured.
+**The detector has no image at 8x and 16x.** It is the polynomial $u^{2p}$, of degree 8. By the
+corollary of section 11.2 it has none where $8B \le R/2$ at the top rate $R$, which is the whole band
+$B = f_s/2$ at $M = 8$ and 16. At 4x it holds up to $f_s/4$. Above that the images of the mean are at
+$R - 8B$ or higher, where four averages of 2 ms are more than 140 dB down, but the sample's own
+power is not filtered, and the residue at order 3 is higher for it (section 11.4).
 
-Measured on 40 sines up to 18 kHz, driven 6 to 24 dB over the range, the residue below 20 kHz is −77 to
-−80 dB at order 3, −91 to −99 dB at order 7 and −101 to −114 dB at order 15. A higher order runs the
-detector at a higher rate. In an earlier build at order 3, adding the parabola improved the worst case
-from −59 to −73 dB.
+**What it does to the level.** The gain is below 1 for every sound and close to 1 for quiet ones.
+By the formula, with a margin of 3 dB, a sine 10 dB below $\theta$ loses 0.002 dB, one 6 dB below it
+0.07 dB, and one at $\theta$ comes out 3 dB below it. From there on the output stays where it is and
+the gain falls with the drive. A sound with a higher crest than a sine has a lower mean power for
+its peak, so it lands closer to $\theta$, and the margin is what keeps its peaks out of the flattest
+part of the curve.
 
-So the exact statement is: **no aliasing while the ceiling is at rest; a small, measured residue while it
-moves.**
+**What it costs.** Half the window is latency: $\Delta$ at the top rate, which with the filters
+gives 110, 113 and 115 samples at 48 kHz for orders 3, 7 and 15 and the default window of 2 ms. The
+window is its only time constant, so there is no release time to set. And the gain is not
+band-limited: section 11.3 says what is known about that, and section 11.4 what was measured.
 
 ## 5. The filters
 
@@ -151,14 +154,15 @@ with $\beta = 13$ and $m = 28, 8, 6, 5$ from the sample rate upwards. The interp
 through on the even samples and makes the odd ones with $c$. The decimator is the same filter.
 
 The interpolator delays by $m$ input samples and the decimator by $m-1$ output samples. With $S$ stages
-and the ceiling's delay $D$ at the top rate, the latency in samples is
+and the leveller's delay $\Delta$ at the top rate, the latency in samples is
 
-$$2m_0 - 1 + \frac{1}{2^S}\Big(D + \sum_{i=1}^{S-1} (2m_i - 1)\,2^{S-i}\Big).$$
+$$2m_0 - 1 + \frac{1}{2^S}\Big(\Delta + \sum_{i=1}^{S-1} (2m_i - 1)\,2^{S-i}\Big).$$
 
-$D$ is the smallest value, not below $4K-2$, that makes this a whole number. At 48 kHz with a look-ahead
-of 2 ms it is 158, 161 and 163 samples for orders 3, 7 and 15. The dry path is delayed by the same
+$\Delta$ is the smallest value, not below $2(L-1)$, that makes this a whole number; the few samples
+more leave the window that much off centre. At 48 kHz with a window of 2 ms the latency is 110, 113
+and 115 samples for orders 3, 7 and 15. The dry path is delayed by the same
 number, so `balance` mixes two signals that are in phase. The latency depends on the sample rate, the
-order and the look-ahead only, which is why those three are fixed when a saturator is made
+order and the window only, which is why those three are fixed when a saturator is made
 (`Config`) and everything else may move (`Params`).
 
 The filters are designed relative to the sample rate. At any rate the first one passes up to
@@ -171,33 +175,32 @@ $0.425 f_s$, so that is where the claim of section 1 ends.
 coefficient of the crossover move at the top rate; `balance` and the gain of the output at the sample
 rate. Gains in dB move in straight lines of the gain itself.
 
-Two of them are used twice, $D$ samples apart, and the second use takes the value of the first:
+Two of them are used twice, $\Delta$ samples apart, and the second use takes the value of the first:
 
-- **The drive.** The sample $x[n-D]$ went into the ceiling as $d[n-D]\,x_\text{high}[n-D]$. Behind the
-  curve it is divided by $d[n-D]$, not by $d[n]$. With a straight curve the saturated band is then
-  $x_\text{high}[n-D]$ exactly, whatever the drive does. The test
-  `a_straight_curve_only_delays_while_the_settings_move` holds that below −100 dB while the drive,
-  the crossover and the release jump every 64 samples.
-- **The bias.** The ceiling measured $x[n-D]$ against $\theta[n-D] = 1 - |b[n-D]|$, and the bound of
-  section 4 is $|g[n]\,x[n-D]| \le \theta[n-D]$. So the curve at time $n$ uses $b[n-D]$, and its
-  argument $g[n]\,x[n-D] + b[n-D]$ stays in $[-1, 1]$. The test
-  `the_ceiling_keeps_every_peak_in_range_while_the_settings_move` drives it up to 40 dB over while
+- **The drive.** The sample $x[n-\Delta]$ went into the leveller as $d[n-\Delta]\,x_\text{high}[n-\Delta]$.
+  Behind the curve it is divided by $d[n-\Delta]$, the drive that it was measured with. With a
+  straight curve and far below the range, where the gain is 1, the saturated band is then
+  $x_\text{high}[n-\Delta]$ exactly, whatever the drive does. The test
+  `a_straight_curve_far_below_the_range_only_delays_while_the_settings_move` holds that below −100 dB
+  while the drive and the crossover jump every 64 samples.
+- **The bias.** The leveller measured $x[n-\Delta]$ against $\theta[n-\Delta] = 1 - |b[n-\Delta]|$, and
+  Theorem 3 is $|g[n]\,x[n-\Delta]| < \theta[n-\Delta]$. So the curve at time $n$ uses $b[n-\Delta]$, and
+  its argument $g[n]\,x[n-\Delta] + b[n-\Delta]$ stays in $[-1, 1]$. The test
+  `the_leveller_keeps_every_peak_in_range_while_the_settings_move` drives it up to 40 dB over while
   everything moves, with and without smoothing.
 
 The crossover's two halves sum to $x$ for any sequence of coefficients, because the low band that is
 subtracted is the one that is added back.
 
 A moving drive or bias is one more signal that multiplies or shifts the input of the curve, so, like
-a moving ceiling, it widens the band by its own. A line of 20 ms has next to nothing above a few
+the leveller's gain, it widens the band by its own. A line of 20 ms has next to nothing above a few
 hundred Hz. This is not measured.
-
-`release_ms` is not smoothed: it only changes how the ceiling recovers, and the bound holds for any
-release.
 
 ## 7. The level
 
-The curve and the ceiling take level: at 18 dB of drive, notes of a synthesizer come out about 9 dB
-quieter. `Params::auto_level` gives it back in two parts.
+The curve and the leveller take level: once a passage is loud enough to be levelled, more drive no
+longer makes it louder at the curve, and the drive is taken off again behind it.
+`Params::auto_level` gives the level back in two parts.
 
 **The follower.** Let $x_h$ be the saturated band before the drive and $s$ the same band behind the curve,
 with the drive taken off again. Both are at the top rate and at the same delay. Their powers are averaged
@@ -212,8 +215,9 @@ not turned up.
 
 **The prediction.** After a change of the drive, `odd` or `even`, $P_s$ still remembers the old settings.
 So $P_s$ is multiplied by the factor that the change is expected to put on it, over the time that the
-settings take to arrive. The factor is a quotient of two values of a closed form. With
-$a = \min(1 - |b|,\ dA)$ for the drive $d$ and a peak $A$, write the curve as a polynomial of the
+settings take to arrive. The factor is a quotient of two values of a closed form. For the drive $d$
+and a peak $A$, let $\lambda = dA/\theta$ and $a = \theta\,\min\big(1,\ \lambda\,(1 + c\,\mu_8\lambda^8)^{-1/8}\big)$,
+which is what the leveller of section 4 lets through of a steady signal. Write the curve as a polynomial of the
 normalised signal $w = u/a$, $S(aw) = \sum_j c_j w^j$. Then
 
 $$\frac{P_s}{P_x} = \frac{\nu}{(dA)^2}\Big(\sum_{i,j} c_i c_j\,\mu_{i+j} - \big(\sum_i c_i\,\mu_i\big)^2\Big),
@@ -225,29 +229,28 @@ peak power is $\nu$ times its mean power. A sine is $\nu = 2$, for which the for
 $\nu = 5.2$, or 7.2 dB, and $A$ comes from the power of the last 50 ms. The square of the mean is what the
 high-pass of section 2 takes out.
 
-Measured on chords of 256 synthesizer programs, 1.2 s each and from silence, `Stereo` at order 7:
-
-| drive | median change of level | 90 % of the programs |
-|---|---|---|
-| 6 dB | +0.1 dB | −1.1 to +1.5 dB |
-| 18 dB | +0.1 dB | −2.3 to +2.9 dB |
-| 36 dB | 0.0 dB | −3.0 to +3.4 dB |
+The test `auto_level_keeps_the_level` holds the change of level within 1 dB on decaying notes at
+three levels and 6 to 36 dB of drive, at every order, and `auto_level_meets_a_new_drive_at_once`
+within 2.5 dB from 50 ms after a jump of the drive. It has not been measured on recorded sounds
+with the leveller.
 
 What is left is the compression itself: the follower matches energy over seconds, so a quiet tail is
 louder than it was and an attack softer.
 
 $m$ multiplies the signal at the top rate, before the decimators. The test `auto_level_does_not_alias`
-finds no more aliasing with it than without.
+holds the aliasing below −140 dB with it. At order 7 and 12 dB of drive it measured −153 dB with it
+and −158 dB without.
 
 ## 8. Two channels
 
-`Stereo` runs left and right through one ceiling. The level of section 4 is the larger of the two, so
-$\ell[n] \ge |x_c[n-1]|$ for each channel $c$ and the bound holds for both. The gain is the same for both,
-and so is the make-up gain, which compares the sum of their powers. Only the curve treats the channels
-differently.
+`Stereo` runs left and right through one leveller. The powers $u$ of section 4 are added over the
+channels, so the sum is at least each channel's own and Theorem 3 holds for both. The gain is the same
+for both, and so is the make-up gain, which compares the sum of their powers. Only the curve treats the
+channels differently. A sound in both channels has twice the power of the same sound in one, so it is
+held up to 0.75 dB lower.
 
 `MidSide` runs one `Saturator` on $(L+R)/2$ and one on $(L-R)/2$ and returns their sum and difference.
-Both are made from the same `Config`, so they have the same latency. Each has a ceiling and a make-up gain
+Both are made from the same `Config`, so they have the same latency. Each has a leveller and a make-up gain
 of its own, so with `auto_level` the width stays about what it was.
 
 ## 9. What was tried and dropped
@@ -267,49 +270,59 @@ about 750 ns, and the poles found from samples were wrong (−32 to −54 dB aga
 oversampling). It remains exact and cheap where the input is a known analytic signal, such as an
 oscillator's sine.
 
-**A band-limited kernel for the ceiling's gain.** A Dolph-Chebyshev kernel of the same length as the
+**A look-ahead ceiling.** The first version kept the signal in range with a peak limiter: the level
+of each sample (with a parabola through a peak and its neighbours), the gain that it needs, an instant
+attack and an exponential release, a minimum over the look-ahead, and four moving averages. Its bound
+$|g[n]\,x[n-D]| \le \theta$ was proved, and at rest it left the curve exact. While it moved it left a
+residue: on 40 sines driven 6 to 24 dB over the range, −77 to −80 dB at order 3, −91 to −99 dB at
+order 7 and −101 to −114 dB at order 15. With the curve behind it, it also sounded much like any
+limiter in front of a soft clipper: on a drum loop at 24 dB of drive, its output and that of $\tanh$
+at 8x differed by −29 dB. The leveller of section 4 took its place, with 44 to 48 samples less latency.
+
+**A band-limited kernel for that ceiling's gain.** A Dolph-Chebyshev kernel of the same length as the
 four moving averages, 140 dB down beyond 2.7 kHz, in their place. It cost one multiplication per tap
 (5 µs per sample at order 7) and the residue did not move by 0.1 dB, at any order or drive. Section 11
-says why, and what was done instead.
+says why.
 
-**A degree-7 curve alone.** Without the ceiling, a curve clamped at the top of its range aliases as
+**A fourth power for the detector.** Cheaper by one square root per sample, and worse: −134 dB where
+the eighth power has −148 dB at order 3, and 1 to 2 dB worse at orders 7 and 15.
+
+**A degree-7 curve alone.** With nothing in front, a curve clamped at the top of its range aliases as
 badly as $\tanh$ once the signal is 6 dB over (−106 dB against −102 dB at 4x).
 
 ## 10. What is proved
 
 [`proofs/`](proofs/README.md) holds Lean proofs, over the rationals, of:
 
-- the bound of section 4, from its five steps and for a threshold that moves, together with the facts those steps use about the
-  need, the release, the parabola and four moving averages in a row;
+- Theorem 3 of section 4: the leveller's gain is above 0, at most 1, and keeps every input below
+  $\theta$, for a threshold that moves; and that a filtered power is at least the power under a
+  dominating kernel;
 - the arithmetic of the band limit of section 1: $M f_s - (2M-1)B \ge f_s/2$ for $B \le f_s/2$;
 - that the blend $T$ of section 2 is monotonic if $F_n$ is, and that the bias keeps the signal in
   $[-1, 1]$;
-- that the queue, the running sums and the ring of the ceiling, as models written from the code,
-  compute the hold and the means of section 4;
+- that the running sums and the ring of the moving averages, as models written from the code,
+  compute the means of section 4;
 - for section 11: Theorem 1 for any finite sum of components; both directions of Theorem 2, on
   coefficients and with the Chebyshev polynomials given by their recurrence; that nothing then folds
-  into the control's band; Theorem 3, that its gain is above 0, at most 1, and keeps every
-  input below $\theta$; that a filtered power is at least the power under a dominating kernel; and the
-  arithmetic of the two fold budgets;
+  into the control's band; and the arithmetic of the two fold budgets;
 - on Mathlib ([`proofs/analysis/`](proofs/analysis/PolysatAnalysis.lean)): $\cos kt = T_k(\cos t)$ and with it
   Theorem 2, (a) ⇒ (b), for real polynomials; that an image has the same samples; and that the
   frequency of the corollary exists;
-- that the ceiling's delay is the smallest that is long enough and makes the latency of section 5 a
+- that the leveller's delay is the smallest that is long enough and makes the latency of section 5 a
   whole number.
 
-The last is also specified for Google Anneal on the compiled code of `ceiling_delay`. That proof is
+The last is also specified for Google Anneal on the compiled code of `aligned_delay`. That proof is
 written and has not been run.
 
-Not proved: anything about `f64` rounding; that the Lean models of the queue, the running sums and the
-ring are the compiled code; that $F_n$ is monotonic; the band limit as a statement about
-signals, with the shipped filters; the residue of a moving ceiling (section 4), which is
-measured, not bounded; and, for the leveller, the assembly of the corollary of section 11.2 from its proved pieces; Theorem 4; and how fast
-the spectrum of its gain falls, which is measured.
+Not proved: anything about `f64` rounding; that the Lean models of the running sums and the ring are
+the compiled code; that $F_n$ is monotonic; the band limit as a statement about signals, with the
+shipped filters; the assembly of the corollary of section 11.2 from its proved pieces; Theorem 4;
+and how fast the spectrum of the leveller's gain falls, which is measured.
 
-## 11. The leveller
+## 11. Why the detector is a polynomial
 
-`Config::leveller_db` keeps the signal in range with a leveller in place of the ceiling. This section
-says why the ceiling leaves a residue when it moves, proves which detectors cannot, and builds one.
+The leveller of section 4 reads the level with a polynomial, where a limiter reads peaks. This section
+says why a peak detector leaves a residue when its gain moves, and proves which detectors cannot.
 
 Throughout, $R = M f_s$ is the top rate, and a signal $x_c(t)$ is a finite sum of sinusoids with
 frequencies up to $B$. Its samples are $x[n] = x_c(n/R)$. A *detector* is a function $\phi$ applied
@@ -334,7 +347,7 @@ because both converge absolutely. $H$ has the period $R$. ∎ (Lean, for any fin
 in any commutative ring, so in the complex numbers: `smoother_on_component_ring`.)
 
 So a smoother at the rate $R$ cannot remove what the detector puts near a multiple of $R$. This is
-why a Dolph-Chebyshev kernel in the ceiling changed nothing (section 9).
+why a Dolph-Chebyshev kernel in the look-ahead ceiling changed nothing (section 9).
 
 *Checked.* A 12.03 kHz sine at 384 kHz through $\phi = |\cdot|$ and four moving averages of 2 ms.
 The harmonics $2k$ of $|\sin|$ have the amplitude $4 / (\pi(4k^2-1))$; the theorem folds each and
@@ -389,7 +402,7 @@ the two readings agree for continuous $\phi$ by Fejér's theorem. The proof here
 
 `abs`, a maximum, a minimum, a division by the level and a comparison with a threshold are not
 polynomials. So every peak detector made of them aliases in its control path at every rate, and
-smoothing does not help. That is the residue of section 4.
+smoothing does not help. That was the residue of the look-ahead ceiling (section 9).
 
 **Theorem 4 (a bounded curve aliases at every rate).** Let $\phi$ be a memoryless curve, not
 constant, with $|\phi(u)| \le \theta$ for all $u$, and with a cosine series as in the corollary. Then
@@ -406,33 +419,7 @@ something is bounded, so it cannot be a polynomial either, and its spectrum does
 be chosen is where the unbounded spectrum sits. In $\tanh$ it sits in the curve, at the speed of the
 signal. Here it sits in a gain that moves at the speed of a 2 ms window.
 
-### 11.3 A detector that is a polynomial, and a gain that bounds every input
-
-With $p = 4$, a positive kernel $K$ of sum 1 (four moving averages, $4L-3$ samples long, delay
-$\Delta = 2(L-1)$), a threshold $\theta$ and a constant $c$, let $u[n] = (x[n]/\theta)^{2p}$ and
-
-$$g[n] = \Big(1 + u[n - \Delta] + c \sum_k K[k]\,u[n-k]\Big)^{-1/2p},\qquad y[n] = g[n]\;x[n - \Delta].$$
-
-For several channels the powers are added. $c = 10^{2p\mu/20}\cdot\frac{128}{35}$, where $\mu$ is the
-margin in dB and $\frac{35}{128}$ is the mean of $\sin^8$: a loud sine comes out $\mu$ dB below
-$\theta$, at any level.
-
-**Theorem 3.** For every input, $0 < g[n] \le 1$ and $|y[n]| < \theta$.
-
-*Proof.* $(y/\theta)^{2p} = u[n-\Delta]\,g^{2p} = u[n-\Delta] / (1 + u[n-\Delta] + cS)$ with
-$S \ge 0$. ∎ (Lean: `leveller_bound_always`, `leveller_pos`, `leveller_le_one`.)
-
-The sample's own power in the sum is what makes this hold without a hypothesis. Without it the
-bound needs the mean power over the window to be at least the power, which a click violates. With it
-the ceiling of section 4 has nothing left to do, and the leveller takes its place.
-
-**The detector has no image at 8x and 16x.** It is the polynomial $u^{2p}$, of degree 8. By the
-corollary it has none where $8B \le R/2$, which is the whole band $B = f_s/2$ at $M = 8$ and 16. At
-4x it holds up to $f_s/4$. Above that the images of the mean are at $R - 8B$ or higher, where four
-averages of 2 ms are more than 140 dB down, but the sample's own power is not filtered, and the
-residue at order 3 is higher for it (table below).
-
-### 11.4 What is not proved
+### 11.3 What is not proved
 
 The gain is not band-limited. It is an analytic function of band-limited signals, so the spectrum of
 $y$ falls quickly and does not end, as that of $\tanh$ does not. What folds below 20 kHz is what the
@@ -441,32 +428,31 @@ part of the gain, the sample's own power, is small against the mean except on a 
 so the spectrum falls fast at any drive. That is measured, not proved. A bound from the part of the
 gain beyond $(R - f_c)/d - B$ holds and is far from sharp (−96 dB where −245 dB was measured).
 
-### 11.5 Measured
+### 11.4 Measured
 
 40 sines up to 18 kHz at 48 kHz, as in section 1, with the shipped filters; aliasing below 20 kHz
-against the signal, at a margin of 3 dB:
+against the signal, at the default margin of 3 dB
+([`docs/aliasing_by_order.csv`](docs/aliasing_by_order.csv), made by
+`cargo run --release --example aliasing`):
 
-| order | drive | ceiling | leveller |
+| drive | order 3 | order 7 | order 15 |
 |---|---|---|---|
-| 3 | +6 dB | −80.1 dB | −152.4 dB |
-| 3 | +24 dB | −76.9 dB | −147.8 dB |
-| 7 | +6 dB | −98.9 dB | −158.0 dB |
-| 7 | +24 dB | −91.4 dB | −157.7 dB |
-| 15 | +6 dB | −114.2 dB | −154.7 dB |
-| 15 | +24 dB | −101.0 dB | −154.5 dB |
+| −6 dB | −177.2 dB | −171.1 dB | −166.2 dB |
+| 0 dB | −167.1 dB | −162.3 dB | −158.5 dB |
+| +6 dB | −152.4 dB | −158.0 dB | −154.7 dB |
+| +12 to +36 dB | −147.8 dB | −157.7 dB | −154.5 dB |
 
-([`docs/aliasing_with_leveller.csv`](docs/aliasing_with_leveller.csv), made by
-`cargo run --release --example aliasing 3`.) Inside the range both give −166 to −177 dB, which is
-the floor of the filters.
+Far inside the range it is at the floor of the filters. The margin matters most at order 3: with no
+margin the three orders measured −112.9, −154.5 and −151.5 dB at +24 dB, and with 9 dB −168.4, −165.0
+and −161.1 dB.
 
 On a drum loop with content up to 22 kHz, at order 7, a prototype with ideal resampling and without
 the sample's own power in the sum was run at 8x and at 32x, and the difference below 20 kHz taken as
-the aliasing of the 8x run. The ceiling alone gave −94, −90 and −81 dB at +6, +12 and +24 dB of
-drive. The leveller gave −130, −121 and −114 dB with a window of 2 ms, and −143, −138 and −138 dB
-with 8 ms. The ceiling behind it did not move. A shorter window is worse (0.5 ms: −114, −105,
-−95 dB), because the gain is then wider.
+the aliasing of the 8x run. It gave −130, −121 and −114 dB at +6, +12 and +24 dB of drive with a
+window of 2 ms, and −143, −138 and −138 dB with 8 ms. A shorter window is worse (0.5 ms: −114, −105,
+−95 dB), because the gain is then wider. The look-ahead ceiling of section 9 gave −94, −90 and −81 dB.
 
-### 11.6 Against tanh
+### 11.5 Against tanh
 
 The same signal through $\tanh$, and through $\tanh$ with first-order antiderivative anti-aliasing,
 between the same halfband filters ([`docs/comparison.csv`](docs/comparison.csv), made by
@@ -480,25 +466,25 @@ between the same halfband filters ([`docs/comparison.csv`](docs/comparison.csv),
 | $\tanh$ with ADAA, +24 dB | −80 dB | −123 dB | −147 dB |
 | $\tanh$, +36 dB | −33 dB | −47 dB | −69 dB |
 | $\tanh$ with ADAA, +36 dB | −56 dB | −77 dB | −106 dB |
-| leveller and curve, +6 to +36 dB | −148 dB (order 3) | −158 dB (order 7) | −155 dB (order 15) |
+| polysat, +12 to +36 dB | −148 dB (order 3) | −158 dB (order 7) | −155 dB (order 15) |
 
-What the leveller has that $\tanh$ has not is a residue that does not depend on the drive. To be as
-clean at +24 dB as order 3 is at 4x, $\tanh$ needs 16x, at about 1.7 times the time per sample
-(about 650 ns against 470 ns here, in runs that vary by a third on a shared machine); at +36 dB it does not get there at 16x.
+What polysat has that $\tanh$ has not is a residue that does not depend on the drive. To be as clean
+at +24 dB as order 3 is at 4x, $\tanh$ needs 16x, at about twice the time per sample (about 400 ns
+against 195 ns in that run, on a shared machine); at +36 dB it does not get there at 16x.
 
-What it has not: at a drive where $\tanh$ is still clean, $\tanh$ is cheaper. At +12 dB and 8x it
-measures −160 dB in about 400 ns, where order 7 takes about 900 ns for −158 dB. And the two do not
-sound alike. $\tanh$ distorts more the harder it is driven (distortion −12, −7 and −6 dB of the
-output at +12, +24 and +36 dB). The leveller holds the level at the curve, so the distortion stays
-where the order puts it (−12, −10 and −9 dB for orders 3, 7 and 15), whatever the drive.
+What it has not: at a drive where $\tanh$ is still clean, $\tanh$ is as good for less. At +12 dB and
+8x it measured −160 dB in about 230 ns, where order 7 took about 400 ns for −158 dB.
 
-### 11.7 What it costs, and what is known
+And the two do not sound alike. $\tanh$ distorts more the harder it is driven (distortion −12, −7 and
+−6 dB of the output at +12, +24 and +36 dB). The leveller holds the level at the curve, so the
+distortion stays where the order puts it (−12, −10 and −9 dB for orders 3, 7 and 15), whatever the
+drive. On a sine the curve's harmonics fall away faster than those of $\tanh$ and end at the 15th at
+order 7: at equal total distortion the third and fifth agree within 1 dB and the 13th is 24 dB lower.
+On a drum loop the moving gain adds more than that takes away: at 24 dB of drive and equal level, the
+output had 5.7 dB more between 500 Hz and 2 kHz than $\tanh$ at 8x and 3.3 dB more above 12 kHz, and
+the two differed by −18 dB. That is one loop, measured and not yet judged by ear.
 
-Against the ceiling, the leveller is 44 to 48 samples *less* latency (113 against 161 samples at
-48 kHz and order 7), because its window is centred on the audio where the ceiling looks ahead by all
-of it. It takes about a quarter more time per sample, and it gives less level: the gain is lower by
-the margin and by what the window reads above a sine's mean. `auto_level` gives the level back. It
-has no release time: the window is its only time constant.
+### 11.6 What is known
 
 Detectors made of a power and an average are old (the RMS detector is $p = 1$), and so is the mean
 of a high power as a smooth maximum. That a polynomial of degree $d$ widens a band by $d$ is

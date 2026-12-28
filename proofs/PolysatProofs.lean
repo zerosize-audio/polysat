@@ -38,7 +38,7 @@ theorem le_div_of_mul_le {s k c : Rat} (hk : 0 < k) (h : k * c ≤ s) : c ≤ s 
   rw [h2, h3] at h1
   exact absurd h (Rat.not_le.mpr h1)
 
-/-! ## Moving averages (`BoxAverage` in `src/ceiling.rs`) -/
+/-! ## Moving averages (`MovingAverage` in `src/average.rs`) -/
 
 /-- The sum of the last `k` values of `f` up to time `n`. -/
 def boxSum (f : Int → Rat) (n : Int) : Nat → Rat
@@ -82,366 +82,7 @@ theorem box_ge {K : Nat} (hK : 0 < K) {f : Int → Rat} {n : Int} {c : Rat}
     (h : ∀ i : Nat, i < K → c ≤ f (n - i)) : c ≤ box K f n :=
   le_div_of_mul_le (Rat.natCast_pos.mpr hK) (boxSum_ge f n c K h)
 
-/-- The gain: four means of length `K` in a row. -/
-def gain (K : Nat) (m : Int → Rat) : Int → Rat := box K (box K (box K (box K m)))
-
-/-- The gain at `n` is at most `c` if the last `4 (K - 1) + 1` held values are. -/
-theorem gain_le {K : Nat} (hK : 0 < K) {m : Int → Rat} {n : Int} {c : Rat}
-    (h : ∀ i : Nat, i ≤ 4 * (K - 1) → m (n - i) ≤ c) : gain K m n ≤ c := by
-  unfold gain
-  apply box_le hK; intro i1 h1
-  apply box_le hK; intro i2 h2
-  apply box_le hK; intro i3 h3
-  apply box_le hK; intro i4 h4
-  have e : n - (i1 : Int) - i2 - i3 - i4 = n - ((i1 + i2 + i3 + i4 : Nat) : Int) := by omega
-  rw [e]
-  exact h _ (by omega)
-
-/-- The gain is never negative if the held values are not. -/
-theorem gain_nonneg {K : Nat} (hK : 0 < K) {m : Int → Rat} (n : Int)
-    (h : ∀ k, 0 ≤ m k) : 0 ≤ gain K m n := by
-  unfold gain
-  apply box_ge hK; intro i1 _
-  apply box_ge hK; intro i2 _
-  apply box_ge hK; intro i3 _
-  apply box_ge hK; intro i4 _
-  exact h _
-
-/-! ## The ceiling (`MATH_SPEC.md`, section 4) -/
-
-/-- **The bound of the ceiling.** With
-
-* `θ k` the threshold that belongs to `x k`, which may move with the settings,
-* `ℓ k` a level that is at least `|x (k - 1)|`,
-* `r k` a needed gain with `r k * ℓ k ≤ θ (k - 1)`,
-* `e k` at most `r k` (the release),
-* `m k` not negative and at most the last `D` values of `e` (the hold),
-* four means of length `K` with `4 K ≤ D + 3`,
-
-the gain times the input delayed by `D` stays within the threshold of that input. -/
-theorem ceiling_bound {K D : Nat} (hK : 0 < K) (hD : 4 * K ≤ D + 3)
-    {θ x ℓ r e m : Int → Rat}
-    (level_pos : ∀ k, x (k - 1) ≤ ℓ k) (level_neg : ∀ k, -x (k - 1) ≤ ℓ k)
-    (need : ∀ k, r k * ℓ k ≤ θ (k - 1))
-    (release : ∀ k, e k ≤ r k)
-    (hold : ∀ k (i : Nat), i < D → m k ≤ e (k - i)) (m_nonneg : ∀ k, 0 ≤ m k)
-    (n : Int) :
-    gain K m n * x (n - D) ≤ θ (n - D) ∧ -θ (n - D) ≤ gain K m n * x (n - D) := by
-  have hg : gain K m n ≤ e (n - D + 1) := by
-    apply gain_le hK
-    intro i hi
-    have hlt : D - 1 - i < D := by omega
-    have := hold (n - i) (D - 1 - i) hlt
-    have e' : n - (i : Int) - ((D - 1 - i : Nat) : Int) = n - D + 1 := by omega
-    rw [e'] at this
-    exact this
-  have hg0 : 0 ≤ gain K m n := gain_nonneg hK n m_nonneg
-  have hx1 := level_pos (n - D + 1)
-  have hx2 := level_neg (n - D + 1)
-  have e1 : n - (D : Int) + 1 - 1 = n - D := by omega
-  rw [e1] at hx1 hx2
-  have hL : 0 ≤ ℓ (n - D + 1) := by grind
-  -- gain * ℓ ≤ e * ℓ ≤ r * ℓ ≤ θ
-  have s1 : gain K m n * ℓ (n - D + 1) ≤ e (n - D + 1) * ℓ (n - D + 1) := mul_le_mul_right' hg hL
-  have s2 : e (n - D + 1) * ℓ (n - D + 1) ≤ r (n - D + 1) * ℓ (n - D + 1) :=
-    mul_le_mul_right' (release _) hL
-  have s3 := need (n - D + 1)
-  rw [e1] at s3
-  have top : gain K m n * ℓ (n - D + 1) ≤ θ (n - D) := Rat.le_trans (Rat.le_trans s1 s2) s3
-  have p1 : gain K m n * x (n - D) ≤ gain K m n * ℓ (n - D + 1) := mul_le_mul_left' hx1 hg0
-  have p2 : gain K m n * -x (n - D) ≤ gain K m n * ℓ (n - D + 1) := mul_le_mul_left' hx2 hg0
-  constructor
-  · exact Rat.le_trans p1 top
-  · grind
-
-/-- The needed gain as the code computes it: `θ / ℓ` over the threshold, else 1. -/
-def need (θ ℓ : Rat) : Rat := if θ < ℓ then θ / ℓ else 1
-
-theorem need_mul_le {θ ℓ : Rat} (hθ : 0 ≤ θ) : need θ ℓ * ℓ ≤ θ := by
-  unfold need
-  split
-  · next h =>
-    have hl : 0 < ℓ := by grind
-    rw [Rat.div_mul_cancel (Rat.ne_of_lt hl).symm]
-    exact Rat.le_refl
-  · next h => grind
-
-theorem need_nonneg {θ ℓ : Rat} (hθ : 0 ≤ θ) : 0 ≤ need θ ℓ := by
-  unfold need
-  split
-  · next h =>
-    have hl : 0 < ℓ := by grind
-    exact le_div_of_mul_le hl (by grind)
-  · grind
-
-theorem need_le_one {θ ℓ : Rat} (hθ : 0 ≤ θ) : need θ ℓ ≤ 1 := by
-  unfold need
-  split
-  · next h =>
-    have hl : 0 < ℓ := by grind
-    exact div_le_of_le_mul hl (by grind)
-  · grind
-
-/-- The release as the code computes it. -/
-def release (r e ρ : Rat) : Rat := if r ≤ e + (1 - e) * ρ then r else e + (1 - e) * ρ
-
-theorem release_le (r e ρ : Rat) : release r e ρ ≤ r := by
-  unfold release; split <;> grind
-
-theorem release_nonneg {r e ρ : Rat} (hr : 0 ≤ r) (he : 0 ≤ e) (he1 : e ≤ 1) (hρ : 0 ≤ ρ) :
-    0 ≤ release r e ρ := by
-  unfold release
-  have : 0 ≤ (1 - e) * ρ := Rat.mul_nonneg (by grind) hρ
-  split <;> grind
-
-theorem release_le_one {r e ρ : Rat} (hr : r ≤ 1) : release r e ρ ≤ 1 :=
-  Rat.le_trans (release_le r e ρ) hr
-
-/-- The vertex of the parabola through a peak `b` and its neighbours `a`, `c` is not below
-the peak. The code uses it as the level when the curvature is negative. -/
-theorem vertex_ge (a b c : Rat) (h : a - 2 * b + c < 0) :
-    b ≤ b - (c - a) * (c - a) / (8 * (a - 2 * b + c)) := by
-  have hk : 8 * (a - 2 * b + c) < 0 := by grind
-  have hsq : 0 ≤ (c - a) * (c - a) := by
-    rcases (Rat.le_total : 0 ≤ c - a ∨ c - a ≤ 0) with h0 | h0
-    · exact Rat.mul_nonneg h0 h0
-    · have h1 : 0 ≤ -(c - a) := by grind
-      have h2 := Rat.mul_nonneg h1 h1
-      grind
-  have hq : (c - a) * (c - a) / (8 * (a - 2 * b + c)) ≤ 0 := by
-    apply Rat.not_lt.mp
-    intro hpos
-    have h1 := (Rat.mul_neg_iff_of_pos_left hpos).mpr hk
-    rw [Rat.div_mul_cancel (Rat.ne_of_lt hk)] at h1
-    exact absurd hsq (Rat.not_le.mpr h1)
-  grind
-
-/-! ## The hold (`minima` in `Ceiling::process`)
-
-A model of the queue that keeps the sliding minimum, front first. Each entry is the time of a
-release value and the value. -/
-
-abbrev Queue := List (Nat × Rat)
-
-/-- `while back.value >= e { pop_back }`. -/
-def popBack (e : Rat) : Queue → Queue
-  | [] => []
-  | p :: q =>
-    match popBack e q with
-    | [] => if e ≤ p.2 then [] else [p]
-    | r :: rs => p :: r :: rs
-
-/-- `while front.time + span <= n { pop_front }`. -/
-def popFront (D n : Nat) (q : Queue) : Queue := q.dropWhile (fun p => decide (p.1 + D ≤ n))
-
-/-- One call: pop from the back, push `(n, e)`, pop from the front. -/
-def holdStep (D n : Nat) (e : Rat) (q : Queue) : Queue := popFront D n (popBack e q ++ [(n, e)])
-
-/-- `front.map_or(1.0, value)`. -/
-def floorOf : Queue → Rat
-  | [] => 1
-  | p :: _ => p.2
-
-/-- The queue after the calls at times `0` to `n`, from an empty queue. -/
-def holdRun (D : Nat) (e : Nat → Rat) : Nat → Queue
-  | 0 => holdStep D 0 (e 0) []
-  | n + 1 => holdStep D (n + 1) (e (n + 1)) (holdRun D e n)
-
-theorem popBack_sublist (e : Rat) : ∀ q : Queue, (popBack e q).Sublist q
-  | [] => List.Sublist.slnil
-  | p :: q => by
-    have ih := popBack_sublist e q
-    unfold popBack
-    split
-    · next h =>
-      split
-      · exact List.nil_sublist _
-      · exact (List.Sublist.cons_cons p (List.nil_sublist q))
-    · next r rs h => rw [h] at ih; exact List.Sublist.cons_cons p ih
-
-/-- What `popBack` removes is not below `e`. -/
-theorem popBack_kept (e : Rat) : ∀ (q : Queue) (p : Nat × Rat), p ∈ q → p ∈ popBack e q ∨ e ≤ p.2
-  | [], p, h => by cases h
-  | a :: q, p, h => by
-    unfold popBack
-    split
-    · next hq =>
-      rcases List.mem_cons.mp h with rfl | hp
-      · split
-        · next he => exact Or.inr he
-        · exact Or.inl (List.mem_singleton.mpr rfl)
-      · rcases popBack_kept e q p hp with h1 | h1
-        · rw [hq] at h1; cases h1
-        · exact Or.inr h1
-    · next r rs hq =>
-      rcases List.mem_cons.mp h with rfl | hp
-      · exact Or.inl (List.mem_cons_self)
-      · rcases popBack_kept e q p hp with h1 | h1
-        · rw [hq] at h1; exact Or.inl (List.mem_cons_of_mem _ h1)
-        · exact Or.inr h1
-
-/-- The values rise from the front to the back. -/
-abbrev Rising (q : Queue) : Prop := q.Pairwise (fun a b => a.2 < b.2)
-
-/-- In a rising queue, what `popBack` leaves is below `e`. -/
-theorem popBack_lt (e : Rat) : ∀ q : Queue, Rising q → ∀ p ∈ popBack e q, p.2 < e
-  | [], _, p, h => by cases h
-  | a :: q, hr, p, h => by
-    have hr' := List.pairwise_cons.mp hr
-    have ih := popBack_lt e q hr'.2
-    unfold popBack at h
-    split at h
-    · split at h
-      · cases h
-      · next he =>
-        rw [List.mem_singleton.mp h]
-        exact Rat.not_le.mp he
-    · next r rs hq =>
-      rw [← hq] at h
-      rcases List.mem_cons.mp h with rfl | hp
-      · have hrm : r ∈ popBack e q := by rw [hq]; exact List.mem_cons_self
-        have h1 : p.2 < r.2 := hr'.1 r ((popBack_sublist e q).subset hrm)
-        have h2 := ih r hrm
-        grind
-      · exact ih p hp
-
-theorem mem_dropWhile_of_not {α : Type} (f : α → Bool) :
-    ∀ (l : List α) (p : α), p ∈ l → f p = false → p ∈ l.dropWhile f
-  | [], p, h, _ => by cases h
-  | a :: l, p, h, hf => by
-    rw [List.dropWhile_cons]
-    split
-    · next ha =>
-      rcases List.mem_cons.mp h with rfl | hp
-      · rw [hf] at ha; cases ha
-      · exact mem_dropWhile_of_not f l p hp hf
-    · exact h
-
-theorem holdStep_rising {D n : Nat} {e : Rat} {q : Queue} (h : Rising q) :
-    Rising (holdStep D n e q) := by
-  unfold holdStep popFront
-  refine List.Pairwise.sublist (List.dropWhile_sublist _) ?_
-  refine List.pairwise_append.mpr ⟨List.Pairwise.sublist (popBack_sublist e q) h, ?_, ?_⟩
-  · exact List.pairwise_singleton _ _
-  · intro a ha b hb
-    rw [List.mem_singleton.mp hb]
-    exact popBack_lt e q h a ha
-
-theorem holdRun_rising (D : Nat) (e : Nat → Rat) : ∀ n, Rising (holdRun D e n)
-  | 0 => holdStep_rising List.Pairwise.nil
-  | n + 1 => holdStep_rising (holdRun_rising D e n)
-
-/-- The front of a rising queue is its least value. -/
-theorem floorOf_le {q : Queue} (h : Rising q) {p : Nat × Rat} (hp : p ∈ q) : floorOf q ≤ p.2 := by
-  cases q with
-  | nil => cases hp
-  | cons a t =>
-    rcases List.mem_cons.mp hp with rfl | ht
-    · exact Rat.le_refl
-    · exact Rat.le_of_lt ((List.pairwise_cons.mp h).1 p ht)
-
-/-- Every value of the window is matched by an entry that is no older and no larger. -/
-def Covers (D : Nat) (e : Nat → Rat) (n : Nat) (q : Queue) : Prop :=
-  ∀ j, j ≤ n → n < j + D → ∃ p ∈ q, j ≤ p.1 ∧ p.2 ≤ e j
-
-theorem holdStep_covers {D : Nat} {e : Nat → Rat} {n : Nat} {q : Queue}
-    (old : ∀ j, j < n → n < j + D → ∃ p ∈ q, j ≤ p.1 ∧ p.2 ≤ e j) :
-    Covers D e n (holdStep D n (e n) q) := by
-  intro j hj hw
-  unfold holdStep popFront
-  rcases Nat.lt_or_eq_of_le hj with hlt | rfl
-  · obtain ⟨p, hp, hpj, hpe⟩ := old j hlt hw
-    rcases popBack_kept (e n) q p hp with hk | hk
-    · refine ⟨p, mem_dropWhile_of_not _ _ p (List.mem_append_left _ hk) ?_, hpj, hpe⟩
-      exact decide_eq_false (by omega)
-    · refine ⟨(n, e n), mem_dropWhile_of_not _ _ _ (List.mem_append_right _ (List.mem_singleton.mpr rfl)) ?_,
-        Nat.le_of_lt hlt, Rat.le_trans hk hpe⟩
-      exact decide_eq_false (by omega)
-  · refine ⟨(j, e j), mem_dropWhile_of_not _ _ _ (List.mem_append_right _ (List.mem_singleton.mpr rfl)) ?_,
-      Nat.le_refl _, Rat.le_refl⟩
-    exact decide_eq_false (by omega)
-
-theorem holdRun_covers (D : Nat) (e : Nat → Rat) : ∀ n, Covers D e n (holdRun D e n)
-  | 0 => holdStep_covers (fun j hj _ => absurd hj (Nat.not_lt_zero j))
-  | n + 1 => holdStep_covers (fun j hj hw => holdRun_covers D e n j (Nat.le_of_lt_succ hj) (by omega))
-
-/-- **The floor is not above any release value of the last `D`.** -/
-theorem floor_le (D : Nat) (e : Nat → Rat) (n j : Nat) (hj : j ≤ n) (hw : n < j + D) :
-    floorOf (holdRun D e n) ≤ e j := by
-  obtain ⟨p, hp, _, hpe⟩ := holdRun_covers D e n j hj hw
-  exact Rat.le_trans (floorOf_le (holdRun_rising D e n) hp) hpe
-
-/-- Every entry is a release value of its own time, and that time has come. -/
-def Honest (e : Nat → Rat) (n : Nat) (q : Queue) : Prop := ∀ p ∈ q, p.1 ≤ n ∧ p.2 = e p.1
-
-theorem holdStep_honest {D : Nat} {e : Nat → Rat} {n : Nat} {q : Queue}
-    (h : ∀ p ∈ q, p.1 ≤ n ∧ p.2 = e p.1) : Honest e n (holdStep D n (e n) q) := by
-  intro p hp
-  unfold holdStep popFront at hp
-  rcases List.mem_append.mp ((List.dropWhile_sublist _).subset hp) with h1 | h1
-  · exact h p ((popBack_sublist (e n) q).subset h1)
-  · rw [List.mem_singleton.mp h1]; exact ⟨Nat.le_refl _, rfl⟩
-
-theorem holdRun_honest (D : Nat) (e : Nat → Rat) : ∀ n, Honest e n (holdRun D e n)
-  | 0 => holdStep_honest (fun p hp => by cases hp)
-  | n + 1 => holdStep_honest (fun p hp =>
-      ⟨Nat.le_succ_of_le (holdRun_honest D e n p hp).1, (holdRun_honest D e n p hp).2⟩)
-
-/-- **The floor is one of the last `D` release values.** With `floor_le`, it is their minimum. -/
-theorem floor_attained {D : Nat} (hD : 0 < D) (e : Nat → Rat) (n : Nat) :
-    ∃ j, j ≤ n ∧ n < j + D ∧ floorOf (holdRun D e n) = e j := by
-  obtain ⟨p, hp, hpn, _⟩ := holdRun_covers D e n n (Nat.le_refl n) (by omega)
-  have honest := holdRun_honest D e n
-  have hstep : ∃ q, holdRun D e n = popFront D n q := by
-    cases n with
-    | zero => exact ⟨_, rfl⟩
-    | succ m => exact ⟨_, rfl⟩
-  obtain ⟨q, hq⟩ := hstep
-  cases hrun : holdRun D e n with
-  | nil => rw [hrun] at hp; cases hp
-  | cons a t =>
-    have ha := honest a (by rw [hrun]; exact List.mem_cons_self)
-    refine ⟨a.1, ha.1, ?_, ha.2⟩
-    have hd : q.dropWhile (fun p => decide (p.1 + D ≤ n)) = a :: t := by
-      rw [← hrun, hq]; rfl
-    have := List.head_dropWhile_not (p := fun p : Nat × Rat => decide (p.1 + D ≤ n)) (l := q)
-      (by rw [hd]; exact List.cons_ne_nil a t)
-    simp only [hd, List.head_cons] at this
-    have h2 : ¬ a.1 + D ≤ n := by simpa using this
-    omega
-
-/-- **The hold of section 4, step 4, from the queue.** Let `e` be the release, equal to 1 before
-the start and never above 1 or below 0. Then the floor that the queue gives is a held value `m`
-as `ceiling_bound` asks for: not above any of the last `D` release values, and not negative. -/
-theorem hold_of_queue {D : Nat} (hD : 0 < D) (e : Int → Rat)
-    (before : ∀ k, k < 0 → e k = 1) (le_one : ∀ k, e k ≤ 1) (nonneg : ∀ k, 0 ≤ e k) :
-    let m : Int → Rat := fun k =>
-      if k < 0 then 1 else floorOf (holdRun D (fun i => e (i : Int)) k.toNat)
-    (∀ k (i : Nat), i < D → m k ≤ e (k - i)) ∧ ∀ k, 0 ≤ m k := by
-  intro m
-  have att := fun n => floor_attained hD (fun i => e (i : Int)) n
-  constructor
-  · intro k i hi
-    show (if k < 0 then 1 else floorOf (holdRun D (fun i => e (i : Int)) k.toNat)) ≤ e (k - i)
-    split
-    · next hk => rw [before (k - i) (by omega)]; exact Rat.le_refl
-    · next hk =>
-      rcases (Int.lt_or_le (k - i) 0) with hneg | hpos
-      · rw [before (k - i) hneg]
-        obtain ⟨j, _, _, hj⟩ := att k.toNat
-        rw [hj]; exact le_one _
-      · have := floor_le D (fun i => e (i : Int)) k.toNat (k - i).toNat (by omega) (by omega)
-        have hc : (((k - i).toNat : Nat) : Int) = k - i := Int.toNat_of_nonneg hpos
-        simp only [hc] at this
-        exact this
-  · intro k
-    show 0 ≤ (if k < 0 then 1 else floorOf (holdRun D (fun i => e (i : Int)) k.toNat))
-    split
-    · decide
-    · obtain ⟨j, _, _, hj⟩ := att k.toNat
-      rw [hj]; exact nonneg _
-
-/-! ## The running sum (`BoxAverage::process`) -/
+/-! ## The running sum (`MovingAverage::process`) -/
 
 /-- Moving the window one step on: the new value comes in and the oldest goes out. -/
 theorem boxSum_shift (f : Int → Rat) (n : Int) :
@@ -533,7 +174,7 @@ theorem ring_fill {α : Type} (len : Nat) (fill : α) (x : Nat → α) :
     · next heq => rw [Nat.mod_eq_of_lt (by omega)] at heq; omega
     · exact ring_fill len fill x n s (by omega) hl
 
-/-! ## The leveller (`MATH_SPEC.md`, section 11)
+/-! ## The leveller (`MATH_SPEC.md`, section 4)
 
 A gain made from an even power of the signal and a positive kernel, with nothing in its path that
 depends on where the samples fall. -/
@@ -921,19 +562,19 @@ theorem no_image {N D W k j m : Int} (hk : -D ≤ k ∧ k ≤ D) (hj : -W ≤ j 
   · have h1 : 1 * N ≤ m * N := Int.mul_le_mul_of_nonneg_right (by omega) hN0
     omega
 
-/-! ## The ceiling's delay (`ceiling_delay` in `src/verify_targets.rs`) -/
+/-! ## The leveller's delay (`aligned_delay` in `src/verify_targets.rs`) -/
 
 /-- The delay as the code computes it; `ratio - 1` is the code's `mask`, and `% ratio` its `& mask`. -/
-def ceilingDelay (shortest fractional ratio : Nat) : Nat :=
+def alignedDelay (shortest fractional ratio : Nat) : Nat :=
   shortest + (ratio - 1 - (shortest + fractional + (ratio - 1)) % ratio)
 
 /-- The delay is the smallest one, not below `shortest`, that makes the delay of the whole chain a
 whole number of samples. -/
-theorem ceilingDelay_spec (shortest fractional ratio : Nat) (hr : 0 < ratio) :
-    shortest ≤ ceilingDelay shortest fractional ratio ∧
-    ceilingDelay shortest fractional ratio < shortest + ratio ∧
-    (ceilingDelay shortest fractional ratio + fractional) % ratio = 0 := by
-  unfold ceilingDelay
+theorem alignedDelay_spec (shortest fractional ratio : Nat) (hr : 0 < ratio) :
+    shortest ≤ alignedDelay shortest fractional ratio ∧
+    alignedDelay shortest fractional ratio < shortest + ratio ∧
+    (alignedDelay shortest fractional ratio + fractional) % ratio = 0 := by
+  unfold alignedDelay
   have hm : (shortest + fractional + (ratio - 1)) % ratio < ratio := Nat.mod_lt _ hr
   have hdm := Nat.div_add_mod (shortest + fractional + (ratio - 1)) ratio
   refine ⟨Nat.le_add_right _ _, by omega, ?_⟩

@@ -12,7 +12,7 @@
   "scope": {
     "kind": "selected_unit",
     "roots": [
-      "ceiling_delay"
+      "aligned_delay"
     ]
   },
   "proof": {
