@@ -44,3 +44,6 @@ the API.
 - `polysat::tanh`: two classic saturators beside the polynomial one. `TanhConfig::new` is `tanh` at 2x to
   16x, and `TanhConfig::bands` is `tanh` on three bands of a Linkwitz-Riley crossover that sums to an
   all-pass. They alias as `tanh` does; `examples/tanh.rs` makes `docs/tanh.csv`.
+- **Fixed:** `reset` no longer forgets the level that `auto_level` has learnt. The make-up gain used to
+  start again from 0 dB and rise by all of its size within the first milliseconds of the next note, which
+  cracked when a host's transport started.

@@ -104,8 +104,18 @@ impl Follower {
         }
     }
 
-    pub(crate) fn reset(&mut self) {
+    /// Forgets everything, as after `new`.
+    pub(crate) fn clear(&mut self) {
         *self = Self { before: 0.0, behind: 0.0, recent: 0.0, drift: 1.0, drift_left: 0, ..*self };
+    }
+
+    /// The settings are where they were going, so what was expected of them has happened. The
+    /// two powers stay: the sound is forgotten at a reset, and its level is not. Without them
+    /// the gain would have to be found again from the first milliseconds of the next sound,
+    /// and would move by all of its size while they play.
+    pub(crate) fn settle(&mut self) {
+        self.behind *= self.drift.powf(self.drift_left as f64);
+        (self.drift, self.drift_left) = (1.0, 0);
     }
 
     /// The peak that the signal has now, by the crest of a typical one.

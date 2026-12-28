@@ -336,7 +336,7 @@ impl<const C: usize> Core<C> {
     fn send(&mut self, order: Order, target: [f64; 6]) {
         let [drive, bias, odd, .., make_up] = self.knobs.target;
         if make_up == 0.0 && self.knobs.left == 0 {
-            self.follower.reset();
+            self.follower.clear();
         }
         let to = [target[0], target[1], target[2]];
         let from = [drive, bias, odd];
@@ -356,7 +356,11 @@ impl<const C: usize> Core<C> {
         self.leveller.reset();
         self.late.fill([self.inv_drive, bias]);
         self.dc = [0.0; C];
-        self.follower.reset();
+        if self.knobs.now[5] == 0.0 {
+            self.follower.clear();
+        } else {
+            self.follower.settle();
+        }
         self.peak = 0.0;
         self.min_gain = 1.0;
     }
@@ -553,6 +557,10 @@ macro_rules! chain_methods {
 
         /// Forgets all sound, as after `new`, and puts the settings where they were going. For a
         /// host's reset, or before a voice is used for another note.
+        ///
+        /// What [`Params::auto_level`] has learnt of the level stays, so the first note after a
+        /// reset is as loud as the last one before it. A new saturator has that to learn, and
+        /// its make-up gain moves quickly over the first milliseconds of its first sound.
         pub fn reset(&mut self) {
             self.0.reset();
         }

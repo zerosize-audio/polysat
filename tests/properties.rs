@@ -281,12 +281,49 @@ fn new_settings_arrive_without_a_jump_and_sound_as_if_they_had_always_been_there
     assert!(worst < 1e-9, "differs by {worst}");
 }
 
+/// A host resets when its transport starts. The make-up gain must not be found again then: it
+/// would rise by all of its size during the first note.
+#[test]
+fn reset_keeps_the_level_that_auto_level_has_learnt() {
+    let note = |n: usize| {
+        let t = n as f64 / RATE;
+        0.3 * (t / 0.002).min(1.0) * ((TAU * 110.0 * t).sin() + 0.5 * (TAU * 331.0 * t).sin())
+    };
+    for order in ORDERS {
+        for drive_db in [12.0, 24.0, 36.0] {
+            let p = Params { drive_db, auto_level: true, ..Params::default() };
+            let mut sat = Saturator::new(config(order), p);
+            for n in 0..4 * RATE as usize {
+                sat.process(note(n));
+            }
+            let learnt = sat.make_up_db();
+            assert!(learnt > 6.0, "{order:?}: only {learnt:.1} dB to keep");
+            sat.reset();
+            assert!((sat.make_up_db() - learnt).abs() < 1e-9);
+            for n in 0..RATE as usize / 10 {
+                sat.process(note(n));
+                let moved = sat.make_up_db() - learnt;
+                assert!(moved.abs() < 0.5, "{order:?}, {drive_db} dB: moved by {moved:.2} dB at {n}");
+            }
+            // A reset that also brings new settings takes what they are expected to do.
+            sat.set_params(Params { drive_db: drive_db - 12.0, ..p });
+            sat.reset();
+            let expected = sat.make_up_db();
+            assert!(expected < learnt - 3.0, "{order:?}: {expected:.1} dB after {learnt:.1} dB");
+            // And without auto level there is nothing to keep.
+            sat.set_params(Params { auto_level: false, ..p });
+            sat.reset();
+            assert!(sat.make_up_db().abs() < 1e-12);
+        }
+    }
+}
+
+/// But for the level that `auto_level` has learnt, which the test above is about.
 #[test]
 fn reset_is_a_new_saturator() {
     let x = multisine(18_000.0);
     let p = Params { drive_db: 18.0, even: 0.2, cutoff_hz: 120.0, ..Params::default() };
     for order in ORDERS {
-        let p = Params { auto_level: order == Order::Seven, ..p };
         let mut used = Saturator::new(config(order), Params::default());
         used.set_params(p);
         let _ = steady_state(&mut used, &x, 1);

@@ -237,6 +237,13 @@ with the leveller.
 What is left is the compression itself: the follower matches energy over seconds, so a quiet tail is
 louder than it was and an attack softer.
 
+`reset` forgets the sound and keeps $P_x$ and $P_s$. Emptied, they would be found again from the first
+milliseconds of the next sound, and $m$ would move by all of its size while they play: at 24 dB of
+drive it rose from 0 to 15.6 dB within a millisecond of a note's start and reached 21 of its 22.4 dB
+after 10 ms. A host resets when its transport starts, so that was heard at the start of playback. A new
+saturator still has the level to learn. The test `reset_keeps_the_level_that_auto_level_has_learnt` holds
+$m$ within 0.5 dB through the first note after a reset.
+
 $m$ multiplies the signal at the top rate, before the decimators. The test `auto_level_does_not_alias`
 holds the aliasing below −140 dB with it. At order 7 and 12 dB of drive it measured −153 dB with it
 and −158 dB without.
