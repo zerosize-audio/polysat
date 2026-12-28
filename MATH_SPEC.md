@@ -501,3 +501,61 @@ So the observation of section 11.1 is not new. What we did not find stated is th
 that a detector is free of images exactly when it is a polynomial, with the exact amount for any
 other (Theorem 1), and the bounded gain of Theorem 3 built on a polynomial one, with their proofs
 checked by machine. The search was a few hours and is not exhaustive.
+
+## 12. The tanh saturators
+
+`polysat::tanh` holds two saturators that make no claim about aliasing. They are there for their
+sound, beside the polynomial one.
+
+**One tanh.** At $M$ times the sample rate, between the halfband filters of section 5,
+
+$$y = \frac{1}{d}\tanh(d\,x),$$
+
+with the drive $d$ taken off again, as in section 2. $M$ is 2, 4, 8 or 16. There is no leveller: $\tanh$
+is bounded, so before the decimator $|y| \le 1/d$. By Theorem 4 it aliases at every $M$.
+
+**Three bands.** At the top rate, two fourth-order Linkwitz-Riley splits at $f_1 < f_2$ make a low, a
+middle and a high band. Each split is two Butterworth low-passes in a row on one side and two high-passes
+on the other, and its two sides sum to the second-order all-pass
+$A_f(s) = \dfrac{s^2 - \sqrt2\,s + 1}{s^2 + \sqrt2\,s + 1}$ at $s = i\omega/2\pi f$. The input is split at
+$f_2$, what is below is split at $f_1$, and the high band passes through $A_{f_1}$, so the three sum to
+$A_{f_1} A_{f_2}\,x$: every frequency keeps its level, and only the phase turns. The filters are
+state-variable filters in their trapezoidal form. Then
+
+$$y = \sum_{j=1}^{3} \frac{1}{d_j}\tanh(d_j\,b_j),$$
+
+and `balance` mixes $y$ with $\sum_j b_j$, which has the same phase. Before the decimator
+$|y| \le \sum_j 1/d_j$. The test `far_below_the_curve_the_bands_sum_to_the_input_but_for_its_phase` holds
+the level of a sine within 0.01 dB at and around the splits.
+
+**Measured** ([`docs/tanh.csv`](docs/tanh.csv), made by `cargo run --release --example tanh`, on the 40
+sines of section 1; aliasing below 20 kHz):
+
+| drive | one, 4x | one, 8x | one, 16x | bands, 4x | bands, 8x | bands, 16x |
+|---|---|---|---|---|---|---|
+| 0 dB | −176 dB | −176 dB | −176 dB | −182 dB | −182 dB | −182 dB |
+| +12 dB | −126 dB | −159 dB | −159 dB | −127 dB | −163 dB | −163 dB |
+| +24 dB | −56 dB | −93 dB | −146 dB | −59 dB | −96 dB | −148 dB |
+| +36 dB | −33 dB | −47 dB | −69 dB | −36 dB | −51 dB | −73 dB |
+
+The bands alias as one $\tanh$ does, to within 4 dB. What they change is intermodulation between
+bands. A sine at 3.5 kHz, 19.1 dB below one at 111 Hz, at 8x:
+
+| drive | one: sidebands against the treble | bands | one: treble against the bass | bands |
+|---|---|---|---|---|
+| +6 dB | −3.0 dB | −81.4 dB | −22.6 dB | −14.9 dB |
+| +12 dB | +1.6 dB | −69.6 dB | −24.4 dB | −10.4 dB |
+| +24 dB | +2.9 dB | −44.9 dB | −25.0 dB | −1.8 dB |
+
+One $\tanh$ buries the treble under the bass and modulates it. On bands the treble keeps its level
+and the bass, once it saturates, gives way to it, so the balance of a mix moves towards the quiet
+bands as the drive rises. Tones inside one band meet the same $\tanh$ as before. The latency is 55,
+63, 66 and 67 samples at 2x, 4x, 8x and 16x and does not count the phase of the all-passes. At 8x one
+$\tanh$ took about 200 to 260 ns per sample and the bands 450 to 680 ns, where order 7 of the
+polynomial took about 410 ns.
+
+Multiband distortion is old (broadcast processors have clipped in bands since the 1980s), and nothing
+here is new. A cascade of cubics with filters between them was tried as a cleaner engine for one
+$\tanh$ (−125 dB at +36 dB of drive in a prototype) and left out for now: it is close to US 6,504,935
+(Jackson, filed 1998), whose term has run out by its dates, and it has not been written in Rust.
+

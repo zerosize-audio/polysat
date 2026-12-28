@@ -3,6 +3,7 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
+use polysat::tanh::{TanhConfig, TanhParams, TanhSaturator};
 use polysat::{Config, MidSide, Order, Params, Saturator, Stereo};
 
 struct Counting;
@@ -68,5 +69,19 @@ fn processing_setting_and_resetting_do_not_allocate() {
         }
         assert!(sum.is_finite());
         assert_eq!(CALLS.get(), before, "{order:?}");
+    }
+    for config in [TanhConfig::new(48_000.0), TanhConfig::bands(48_000.0)] {
+        let mut sat = TanhSaturator::new(config, TanhParams::default()).clone();
+        let mut block = [0.0_f32; 64];
+        let before = CALLS.get();
+        for n in 0..200_u16 {
+            block.iter_mut().enumerate().for_each(|(i, x)| *x = (i as f32 * 0.3).sin());
+            sat.set_params(TanhParams { drive_db: f64::from(n % 37), ..TanhParams::default() });
+            sat.process_block(&mut block);
+            if n % 50 == 49 {
+                sat.reset();
+            }
+        }
+        assert_eq!(CALLS.get(), before, "{config:?}");
     }
 }

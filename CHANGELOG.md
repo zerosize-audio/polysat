@@ -41,3 +41,6 @@ the API.
   time per sample.
 - Delay lines step without a division and write once, and the moving averages resync from a sum kept on
   the way, so no sample costs more than another.
+- `polysat::tanh`: two classic saturators beside the polynomial one. `TanhConfig::new` is `tanh` at 2x to
+  16x, and `TanhConfig::bands` is `tanh` on three bands of a Linkwitz-Riley crossover that sums to an
+  all-pass. They alias as `tanh` does; `examples/tanh.rs` makes `docs/tanh.csv`.

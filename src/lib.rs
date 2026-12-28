@@ -37,6 +37,7 @@ mod halfband;
 mod level;
 mod leveller;
 mod ring;
+pub mod tanh;
 pub mod verify_targets;
 
 pub use curve::{Curve, Order};

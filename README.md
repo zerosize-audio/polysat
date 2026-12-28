@@ -161,11 +161,40 @@ polynomial detector has no images around the multiples of the rate, which no smo
 It does not sound like $\tanh$. The level at the curve is held, so the distortion stays where the order
 puts it whatever the drive, and the moving gain is part of the sound.
 
+## Other curves
+
+The crate has two classic saturators beside the polynomial one, for an instrument that offers a choice
+([`polysat::tanh`](src/tanh.rs)):
+
+```rust
+use polysat::tanh::{TanhConfig, TanhParams, TanhSaturator};
+
+let one = TanhConfig::new(48_000.0);     // tanh over everything, at 8x
+let three = TanhConfig::bands(48_000.0); // tanh on three bands, split at 300 Hz and 2.5 kHz
+let mut sat = TanhSaturator::new(three, TanhParams { drive_db: 12.0, ..TanhParams::default() });
+let y: f64 = sat.process(0.5);
+assert_eq!(sat.latency(), 66);
+```
+
+| | polysat, order 7 | `tanh` at 8x | `tanh` on three bands at 8x |
+|---|---|---|---|
+| aliasing at 12 / 24 / 36 dB of drive | −158 / −158 / −158 dB | −159 / −93 / −47 dB | −163 / −96 / −51 dB |
+| 3.5 kHz under a loud 111 Hz at 12 dB: sidebands against the treble | | +1.6 dB | −69.6 dB |
+| the same treble against the bass (−19.1 dB going in) | | −24.4 dB | −10.4 dB |
+| latency at 48 kHz | 113 | 66 | 66 |
+| time per sample | 0.41 µs | 0.20 to 0.26 µs | 0.45 to 0.68 µs |
+
+`tanh` distorts more the harder it is driven, and it aliases more too: nothing holds it in a range. On
+three bands a loud bass no longer modulates or buries what plays above it, at three times the `tanh`.
+`TanhConfig::oversampling` goes from 2x to 16x and `TanhParams::band_db` drives each band more or less
+([`docs/tanh.csv`](docs/tanh.csv), [section 12](MATH_SPEC.md#12-the-tanh-saturators)).
+
 ## Status
 
 A first version.
 
-- **The sound has not been judged by ear.**
+- **The polynomial saturator is in use in an instrument.** The `tanh` saturators are new and have been
+  heard only as prototypes.
 - **No SIMD**, and the filters do not use their symmetry.
 - **Proofs cover the maths, not yet the code.** The bound of the leveller, also while the settings move,
   the theorems on detectors, and the arithmetic of the band limit and of the latency are checked by Lean. The Anneal
@@ -180,12 +209,15 @@ A first version.
 - `src/leveller.rs`: the leveller.
 - `src/average.rs`: its moving averages.
 - `src/level.rs`: the make-up gain.
+- `src/tanh.rs`: `tanh`, on everything or on three bands.
 - `src/halfband.rs`: the 2x stages.
 - `src/verify_targets.rs`: the integer helper that Anneal takes.
 - `tests/properties.rs`: the claims of `MATH_SPEC.md` on the shipped code.
+- `tests/tanh.rs`: the same for the `tanh` saturators.
 - `tests/no_alloc.rs`: the audio path never touches the heap.
 - `examples/render.rs` runs a raw file through it, `examples/aliasing.rs` makes the measurements,
-  `examples/compare.rs` sets it against `tanh`, and `examples/cost.rs` times it.
+  `examples/compare.rs` sets it against `tanh`, `examples/cost.rs` times it, and `examples/tanh.rs`
+  measures the `tanh` saturators.
 - `proofs/`: the Lean proofs, those on Mathlib in `proofs/analysis`, and the Anneal specification and proof.
 
 ## Credits
