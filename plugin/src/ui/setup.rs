@@ -8,7 +8,7 @@ use super::control::{Cx, caption, label, prose, row, rule, slider};
 use crate::engine::Kind;
 use crate::spec::{MARGIN, SPLIT_HIGH, SPLIT_LOW, WINDOW};
 
-const ROW: f32 = 124.0;
+const ROW: f32 = 64.0;
 /// Width of the names, and where the remarks begin.
 const NAME_W: f32 = 150.0;
 const ABOUT_X: f32 = 590.0;
@@ -59,9 +59,7 @@ pub fn show(ui: &mut Ui, cx: &Cx, st: &mut State, at: Rect) {
         let r = line(i);
         caption(ui, cx, r.left_center(), name);
         prose(ui, r.left_center() + vec2(ABOUT_X, 0.0), about, cx.skin.ink_3());
-        if i + 1 < rows.len() {
-            rule(ui, cx, r.x_range(), r.bottom());
-        }
+        rule(ui, cx, r.x_range(), r.bottom());
     }
     let body = |i: usize| line(i).with_min_x(sheet.left() + NAME_W);
     let track = |i: usize| body(i).with_max_x(sheet.left() + NAME_W + SLIDER_W);

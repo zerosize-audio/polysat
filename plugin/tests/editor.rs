@@ -146,7 +146,7 @@ const BANDS: Pos2 = pos2(292.0, 98.0);
 const RATE_4X: Pos2 = pos2(932.0, 98.0);
 const LOW_KNOB: Pos2 = pos2(328.0, 670.0);
 const SETUP: Pos2 = pos2(1210.0, 925.0);
-const DEVICE: Pos2 = pos2(230.0, 634.0);
+const DEVICE: Pos2 = pos2(230.0, 364.0);
 
 #[test]
 fn knobs_are_dragged_typed_and_reset() {
