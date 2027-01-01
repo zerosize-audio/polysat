@@ -58,6 +58,8 @@ pub struct Size {
     last: Option<((u32, u32), f64)>,
     /// Until then the window answers a request.
     answer: Option<Instant>,
+    /// The user chose the size, and until then the host may give it.
+    chosen: Option<Instant>,
     /// When the user last moved the window's edge, until that is saved.
     moved: Option<Instant>,
 }
@@ -71,7 +73,7 @@ impl Size {
 
     fn from_file(file: Option<PathBuf>) -> Self {
         let zoom = file.as_deref().and_then(read).unwrap_or(1.0);
-        Self { file, zoom, last: None, answer: None, moved: None }
+        Self { file, zoom, last: None, answer: None, chosen: None, moved: None }
     }
 
     #[must_use]
@@ -97,7 +99,7 @@ impl Size {
         if let Some(zoom) = self.file.as_deref().and_then(read) {
             self.zoom = zoom;
         }
-        (self.last, self.moved) = (None, None);
+        (self.last, self.chosen, self.moved) = (None, None, None);
         self.asked(now);
     }
 
@@ -119,19 +121,39 @@ impl Size {
                 self.zoom = ScaleLimits::DEFAULT.clamp(window::current_scale(size, DESIGN));
             }
         }
+        if self.chosen.is_some() && size == self.wanted() {
+            self.chosen = None;
+        } else if self.chosen.is_some_and(|until| now >= until) {
+            self.refused(size);
+        }
         if self.moved.is_some_and(|at| now >= at + REST) {
             self.save();
         }
     }
 
-    /// The user chose `zoom`.
-    pub fn choose(&mut self, zoom: f32) {
+    /// The user chose `zoom`, and the host is asked for it.
+    pub fn choose(&mut self, now: Instant, zoom: f32) {
         self.zoom = ScaleLimits::DEFAULT.clamp(zoom);
+        self.asked(now);
+        self.chosen = self.answer;
+        self.save();
+    }
+
+    /// The host did not give what the user chose: no window may open at a size that none had.
+    fn refused(&mut self, size: (u32, u32)) {
+        self.chosen = None;
+        self.zoom = ScaleLimits::DEFAULT.clamp(window::current_scale(size, DESIGN));
         self.save();
     }
 
     /// The window closes, perhaps before its edge came to rest.
     pub fn close(&mut self) {
+        if self.chosen.is_some()
+            && let Some((size, _)) = self.last
+            && size != self.wanted()
+        {
+            self.refused(size);
+        }
         if self.moved.is_some() {
             self.save();
         }
@@ -168,7 +190,7 @@ mod tests {
         let mut a = Size::from_file(Some(file.clone()));
         let mut b = Size::from_file(Some(file.clone()));
         assert_eq!(a.wanted(), DESIGN);
-        a.choose(0.75);
+        a.choose(now, 0.75);
         assert_eq!(Size::from_file(Some(file)).wanted(), (960, 720));
         // One that was there before takes it when its window opens.
         assert_eq!((b.wanted(), b.next()), (DESIGN, (960, 720)));
@@ -198,7 +220,7 @@ mod tests {
         let file = file("not");
         let start = Instant::now();
         let mut a = Size::from_file(Some(file.clone()));
-        a.choose(2.0);
+        a.choose(start, 2.0);
         a.open(start);
         // The host has no room for that.
         a.follow(start, DESIGN, 1.0);
@@ -209,6 +231,30 @@ mod tests {
         a.follow(after(start, 5000), (800, 600), 2.0);
         a.close();
         assert_eq!((a.zoom(), read(&file)), (2.0, Some(2.0)));
+    }
+
+    #[test]
+    fn a_size_that_the_host_refused_is_not_kept() {
+        let file = file("refused");
+        let start = Instant::now();
+        let mut a = Size::from_file(Some(file.clone()));
+        a.open(start);
+        a.follow(start, DESIGN, 1.0);
+        a.choose(after(start, 2000), 1.5);
+        a.follow(after(start, 2100), DESIGN, 1.0);
+        assert_eq!(a.zoom(), 1.5, "the host may still answer");
+        a.follow(after(start, 3100), DESIGN, 1.0);
+        assert_eq!((a.zoom(), read(&file)), (1.0, Some(1.0)));
+        // The window closes before that.
+        a.choose(after(start, 4000), 1.5);
+        a.close();
+        assert_eq!((a.zoom(), read(&file)), (1.0, Some(1.0)));
+        // This one the host gives.
+        a.choose(after(start, 5000), 1.5);
+        a.follow(after(start, 5100), (1920, 1440), 1.0);
+        a.follow(after(start, 7000), (1920, 1440), 1.0);
+        a.close();
+        assert_eq!((a.zoom(), read(&file)), (1.5, Some(1.5)));
     }
 
     #[test]
