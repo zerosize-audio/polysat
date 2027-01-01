@@ -6,6 +6,7 @@ mod browser;
 mod control;
 pub mod curve;
 pub mod device;
+mod editor;
 mod files;
 mod history;
 mod meters;
@@ -19,13 +20,8 @@ use std::time::{Duration, Instant};
 
 use egui::{Align2, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
 use nice_plug::context::gui::GuiContext;
-use nice_plug::editor::ResizeHint;
-use nice_plug::editor::dpi::PhysicalSize;
 use nice_plug::prelude::{Enum, FloatParam};
-use nice_plug_egui::{
-    EguiEditor, EguiEditorState, EguiNiceSettings, Frame, NiceEguiApp, RepaintNotifier, baseview,
-    create_egui_editor,
-};
+use nice_plug_egui::{Frame, NiceEguiApp, RepaintNotifier, baseview};
 use zerosize_ui::{Button, Chrome, Header, Neutrals, Skin, Spread, TabBar, metrics, window};
 
 use crate::engine::Kind;
@@ -34,6 +30,7 @@ use crate::spec::{BALANCE, DRIVE};
 pub use backdrop::Device;
 use control::{Cx, TINY, card, prose};
 use device::{Pose, Shot};
+pub use editor::Resizable;
 use files::{Done, Job};
 use history::History;
 use size::Size;
@@ -339,24 +336,15 @@ impl NiceEguiApp for App {
 
 /// The editor of a plugin with `params`.
 #[must_use]
-pub fn editor(params: Arc<PolysatParams>) -> Option<EguiEditor<App>> {
-    let size = Size::load();
-    let (w, h) = size.wanted();
-    let hint = ResizeHint {
-        preserve_aspect_ratio: true,
-        aspect_ratio_width: DESIGN.0,
-        aspect_ratio_height: DESIGN.1,
-        ..ResizeHint::RESIZABLE
-    };
-    let mut settings = EguiNiceSettings::default().with_resize_hint(hint);
-    // egui does its own gamma. Asking for an sRGB framebuffer changes nothing on screen, and the
-    // window does not open where the driver has none.
-    settings.graphics.gl_config.srgb = false;
+pub fn editor(params: Arc<PolysatParams>) -> Option<Resizable> {
     let repaint = RepaintNotifier::new();
-    create_egui_editor(
-        EguiEditorState::from_size(PhysicalSize::new(w, h), 1.0),
-        repaint.clone(),
-        settings,
-        App { view: View::new(params), device: Device::default(), gui: None, repaint, opening: true, size },
-    )
+    let app = App {
+        view: View::new(params),
+        device: Device::default(),
+        gui: None,
+        repaint: repaint.clone(),
+        opening: true,
+        size: Size::load(),
+    };
+    Some(Resizable::new(app, repaint))
 }
