@@ -1,6 +1,6 @@
 # Polysat, the plugin
 
-![The SOUND page: the rack unit, the curve and its harmonics, the meters and the knobs](docs/sound.png)
+![The SOUND page: the unit with its lid off, the curve and its harmonics, the meters and the knobs](docs/sound.png)
 
 Polysat is a saturator for a DAW, with three types of saturation: a polynomial that cannot alias below
 20 kHz, `tanh`, and `tanh` on three bands. It is the [library in this repository](../README.md) with an
@@ -28,8 +28,9 @@ xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/Polysat.vst3
 
 ## Using it
 
-Behind the pages is the rack unit that Polysat would be if it were one. Its knobs stand where yours do, its
-meter shows what the saturation takes, and its tubes glow with the part of the curve that is in use.
+Behind the pages is the unit that Polysat would be on your table, with its lid off. Its knobs stand where
+yours do, its meter shows what the saturation takes, and its tubes glow with the part of the curve that is in
+use.
 
 ### SOUND
 
@@ -68,15 +69,16 @@ TANH 3-BAND has three more:
 | MID | -24.0 dB to +24.0 dB | More or less drive for the middle band |
 | HIGH | -24.0 dB to +24.0 dB | More or less drive for the high band |
 
-- **CHANNELS:** STEREO has one set of knobs, and one leveller for both sides, so a loud side does not move the image. MID/SIDE
-  has a set for each, and EDIT chooses the one you see.
-- **ORDER:** how hard the curve bends at its top: 3 is soft, 15 is hard. None of them aliases. For POLYNOMIAL only.
+- **CHANNELS:** STEREO has one set of knobs, and one leveller for both sides, so a loud side does not move the
+  image. MID/SIDE has a set for each, and EDIT chooses the one you see.
+- **ORDER:** how hard the curve bends at its top: 3 is soft, 15 is hard. None of them aliases. For POLYNOMIAL
+  only.
 - **RATE:** how many times the sample rate `tanh` runs at. More aliases less and costs more: at 8x, +12 dB of
   drive leaves the aliasing of sines below -150 dB, and +36 dB at about -50 dB ([measured](../MATH_SPEC.md)).
 - **AUTO LEVEL** gives back the level that the saturation takes, so that DRIVE does not change the loudness. For
   POLYNOMIAL it follows the sound. For `tanh` it is a fixed gain: what a sound with peaks at -6 dB needs.
-- **The curve** is lit as far as the sound reaches now, and there is one for each band. Below it are the harmonics that it makes of a sine that
-  reaches as far.
+- **The curve** is lit as far as the sound reaches now, and there is one for each band. Below it are the
+  harmonics that it makes of a sine that reaches as far.
 - **Knobs:** drag, or turn the wheel. Double-click to type a value, such as `-6 dB` or `200 Hz`. The line above
   the tabs says what the knob under the pointer does.
 - **Presets:** click the name for the list. SAVE FILE and LOAD FILE at its end keep a sound outside the project.
@@ -144,7 +146,7 @@ cargo run --example window                            # the real editor in a sma
 | `src/presets.rs` | The presets and the `.polysat.json` files |
 | `src/shared.rs` | What editor, host and audio thread exchange |
 | `src/xmod` | What other plugins can hear and move. `ids.txt` has the ids, which projects store |
-| `src/ui` | The editor. `device.rs` has the model of the rack unit and `backdrop.rs` draws it |
+| `src/ui` | The editor. `device.rs` has the model of the unit and `backdrop.rs` draws it |
 
 The audio thread never allocates, frees or waits; debug builds, and so the tests, abort if it allocates. Ids of
 parameters and of XMOD ports never change.

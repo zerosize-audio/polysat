@@ -33,7 +33,7 @@ Freesound's MP3 preview, and each part went through [`examples/render.rs`](examp
 
 ## The plugin
 
-[![Polysat, the plugin: a rack unit with its lid off, the curve, the meters and the knobs](plugin/docs/sound.png)](plugin/README.md)
+[![Polysat, the plugin: a unit with its lid off, the curve, the meters and the knobs](plugin/docs/sound.png)](plugin/README.md)
 
 [`plugin`](plugin/README.md) has all three saturators as one effect for a DAW: CLAP and VST3 for macOS,
 Windows and Linux, and an Audio Unit. It is a workspace of its own, so the library stays without dependencies.

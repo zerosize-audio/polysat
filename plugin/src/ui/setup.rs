@@ -48,7 +48,7 @@ pub fn show(ui: &mut Ui, cx: &Cx, st: &mut State, at: Rect) {
         ("LATENCY", latency.as_str()),
         ("ZOOM", "Or drag the lower right corner."),
         ("COLOURS", "Of the editor, in this project."),
-        ("DEVICE", "The rack unit behind the pages."),
+        ("DEVICE", "The unit behind the pages."),
     ];
     let rows: Vec<_> = own.iter().map(|(about, _, spec)| (spec.name, *about)).chain(common).collect();
     // The device has the lower part of the page.

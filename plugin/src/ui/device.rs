@@ -1,5 +1,5 @@
-//! What is behind the pages: the rack unit that Polysat would be if it were one, and where the
-//! camera stands on each page.
+//! What is behind the pages: the unit that Polysat would be on a table, with its lid off, and where
+//! the camera stands on each page.
 //!
 //! The front has what the plugin has: a scope with the curve, a knob for each of its own, a meter
 //! for the leveller and switches. Inside, a card for each doubling of the sample rate stands before
@@ -42,8 +42,6 @@ fn unit(a: V) -> V {
 /// What a solid belongs to, which decides how strongly it is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
-    /// The rack and its other units.
-    Rack,
     /// Walls and panels.
     Case,
     /// What the case holds.
@@ -57,12 +55,11 @@ pub enum Part {
 }
 
 impl Part {
-    pub const ALL: [Self; 6] = [Self::Rack, Self::Case, Self::Inside, Self::Control, Self::Print, Self::Glow];
+    pub const ALL: [Self; 5] = [Self::Case, Self::Inside, Self::Control, Self::Print, Self::Glow];
 
     /// How far its lines are from the ground's colour to the ink's, or to the accent if it glows.
     pub const fn strength(self, glow: f32) -> f32 {
         match self {
-            Self::Rack => 0.20,
             Self::Case => 0.46,
             Self::Inside => 0.34,
             Self::Control => 0.66,
@@ -216,17 +213,17 @@ fn plate([x, y]: [f32; 2], [w, h]: [f32; 2], back: f32, front: f32) -> Vec<Polyg
 const OUT: V = [0.0, 0.0, 1.0];
 const UP: V = [0.0, 1.0, 0.0];
 
-// One unit is a decimetre, and the front of the panel is at z = 0. A panel of 19 inches is 482.6 mm
-// wide, and a unit of height 44.45 mm.
-const WIDE: f32 = 4.826;
-const UNIT: f32 = 0.4445;
-/// The panel: three units high, with a little air.
-const HIGH: f32 = 3.0 * UNIT - 0.01;
+// One unit is a decimetre, and the front of the panel is at z = 0.
+const WIDE: f32 = 4.5;
+const HIGH: f32 = 1.32;
 const PANEL: f32 = 0.035;
-/// The case behind it, which fits between the rails.
-const BODY: f32 = 4.36;
 const DEEP: f32 = 2.9;
 const WALL: f32 = 0.03;
+/// The cheeks at both ends: how thick, and how far they stand out around the case.
+const CHEEK: f32 = 0.15;
+const PROUD: f32 = 0.05;
+/// What the feet stand on.
+const TABLE: f32 = -HIGH / 2.0 - 0.17;
 
 const SCOPE: [f32; 2] = [-1.56, 0.0];
 const SCOPE_R: f32 = 0.40;
@@ -252,7 +249,6 @@ const SWING: f32 = 0.5 * PI;
 impl Model {
     pub fn new() -> Self {
         let mut m = Self::default();
-        m.rack();
         m.case();
         m.scope();
         m.knobs();
@@ -318,72 +314,50 @@ impl Model {
         self.trace(part, Joint::Still, &points);
     }
 
-    /// The rails, and the units above and below.
-    fn rack(&mut self) {
-        let (low, high) = (-4.0 * UNIT, 3.5 * UNIT);
-        for side in [-1.0, 1.0] {
-            let x = side * (WIDE / 2.0 - 0.08);
-            self.still(Part::Rack, block([x - 0.08, low, -0.16], [x + 0.08, high, -PANEL - 0.005]));
-            let edge = side * (WIDE / 2.0 + 0.03);
-            let rear = -DEEP - 0.35;
-            self.still(Part::Rack, block([edge - 0.03, low, rear], [edge + 0.03, low + 0.10, -0.16]));
-            self.still(Part::Rack, block([edge - 0.08, low, rear], [edge + 0.08, high, rear + 0.10]));
-            // The holes of the rails, where no panel hides them.
-            for i in 0..5 {
-                let y = HIGH / 2.0 + 0.10 + 0.14 * i as f32;
-                let (a, b) = (x - 0.035, x + 0.035);
-                let z = -PANEL;
-                let hole = [[a, y, z], [b, y, z], [b, y + 0.07, z], [a, y + 0.07, z], [a, y, z]];
-                self.trace(Part::Rack, Joint::Still, &hole);
-            }
-        }
-        // A panel for the air below, with two rows of slots.
-        let y = -1.5 * UNIT - UNIT / 2.0 - 0.005;
-        self.still(Part::Rack, plate([0.0, y], [WIDE, UNIT - 0.02], -PANEL, 0.0));
-        for (i, row) in (0..26).flat_map(|i| [(i, 0.09), (i, -0.09)]) {
-            let x = (i as f32 - 12.5) * 0.15;
-            self.slot(Part::Rack, [x, y + row], [0.05, 0.13]);
-        }
-    }
-
-    /// A hole with round ends in a panel, `w` and `h` over all.
-    fn slot(&mut self, part: Part, [x, y]: [f32; 2], [w, h]: [f32; 2]) {
-        let r = w.min(h) / 2.0;
-        let (a, b) = (w / 2.0 - r, h / 2.0 - r);
-        let points: Vec<V> = (0..=12)
-            .map(|i| {
-                let (sin, cos) = (TAU * (i as f32 + 0.5) / 12.0).sin_cos();
-                [x + a * cos.signum() + r * cos, y + b * sin.signum() + r * sin, 0.004]
-            })
-            .collect();
-        self.trace(part, Joint::Still, &points);
-    }
-
-    /// The panel with its screws and handles, and the case without its lid.
+    /// The panel between two cheeks, and the case without its lid, on four feet.
     fn case(&mut self) {
         self.still(Part::Case, plate([0.0, 0.0], [WIDE, HIGH], -PANEL, 0.0));
-        for (x, y) in [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)] {
-            let at = [x * (WIDE / 2.0 - 0.08), y * 0.50];
-            self.slot(Part::Print, at, [0.11, 0.075]);
-            let screw = lathe([at[0], at[1], 0.0], OUT, &[[0.005, 0.045], [0.03, 0.045], [0.045, 0.02]], 12);
-            self.still(Part::Control, screw);
-        }
-        for side in [-1.0, 1.0] {
-            let x = side * (WIDE / 2.0 - 0.24);
-            let bar = |a: V, b: V| limb(a, b, [0.035, 0.035], 10);
-            for y in [-0.42, 0.42] {
-                self.still(Part::Case, lathe([x, y, 0.0], OUT, &[[0.0, 0.06], [0.02, 0.06]], 12));
-                self.still(Part::Case, bar([x, y, 0.02], [x, y, 0.27]));
-            }
-            self.still(Part::Case, bar([x, -0.455, 0.27], [x, 0.455, 0.27]));
-        }
-        let (x, y) = (BODY / 2.0, HIGH / 2.0 - 0.02);
+        let (x, y) = (WIDE / 2.0, HIGH / 2.0 - 0.02);
         self.still(Part::Case, block([-x, -y, -DEEP], [x, -y + WALL, -PANEL]));
         for side in [-1.0, 1.0] {
             let (a, b) = (side * x, side * (x - WALL));
             self.still(Part::Case, block([a.min(b), -y + WALL, -DEEP], [a.max(b), y, -PANEL]));
+            self.cheek(side);
+            for z in [-0.35, -DEEP + 0.35] {
+                let foot = [side * (x - 0.30), -y, z];
+                let down = [0.0, -1.0, 0.0];
+                let high = -y - TABLE;
+                let profile = [[0.0, 0.17], [high - 0.03, 0.15], [high, 0.13]];
+                self.still(Part::Case, lathe(foot, down, &profile, 20));
+            }
         }
         self.still(Part::Case, block([-x + WALL, -y + WALL, -DEEP], [x - WALL, y, -DEEP + WALL]));
+    }
+
+    /// A board with round corners and a bevel on its outside, held by two bolts.
+    fn cheek(&mut self, side: f32) {
+        const ROUND: f32 = 0.16;
+        let outline = |x: f32, by: f32| -> Polygon {
+            let (top, front, back) = (HIGH / 2.0 + PROUD - by, PROUD - by, -DEEP - PROUD + by);
+            let r = ROUND - by;
+            let corners = [(front, top, 0.0), (back, top, 1.0), (back, -top, 2.0), (front, -top, 3.0)];
+            (corners.into_iter().flat_map(|(z, y, quarter)| (0..=5).map(move |i| (z, y, quarter, i))))
+                .map(|(z, y, quarter, i)| {
+                    let (sin, cos) = (PI / 2.0 * (quarter + i as f32 / 5.0)).sin_cos();
+                    [x, y - r * y.signum() + r * sin, z + if z > -1.0 { -r } else { r } + r * cos]
+                })
+                .collect()
+        };
+        let inner = side * (WIDE / 2.0 + 0.003);
+        let outer = inner + side * CHEEK;
+        let rings = [outline(inner, 0.0), outline(outer - side * 0.035, 0.0), outline(outer, 0.035)];
+        self.still(Part::Case, skin(&rings));
+        for z in [-0.45, -DEEP + 0.45] {
+            let bolt =
+                lathe([outer, 0.0, z], [side, 0.0, 0.0], &[[0.0, 0.07], [0.02, 0.07], [0.03, 0.055]], 16);
+            self.still(Part::Control, bolt);
+            self.ring(Part::Control, [outer + side * 0.034, 0.0, z], [side, 0.0, 0.0], 0.028, 6);
+        }
     }
 
     /// The scope, with the curve of order 7 on its screen.
@@ -549,11 +523,11 @@ impl Model {
         }
     }
 
-    /// Sockets for the sound, the mains and XMOD, with cables in some of them.
+    /// Sockets for the sound, the mains and XMOD.
     fn back(&mut self) {
         let rear = [0.0, 0.0, -1.0];
         let z = -DEEP;
-        for (i, x) in [1.75, 1.33, 0.75, 0.33].into_iter().enumerate() {
+        for x in [1.75, 1.33, 0.75, 0.33] {
             self.still(Part::Control, plate([x, 0.20], [0.30, 0.36], z - 0.02, z));
             self.still(Part::Control, lathe([x, 0.20, z - 0.02], rear, &[[0.0, 0.125], [0.03, 0.125]], 20));
             for pin in 0..3 {
@@ -561,17 +535,11 @@ impl Model {
                 let at = [x + 0.06 * cos, 0.20 + 0.06 * sin, z - 0.052];
                 self.ring(Part::Control, at, rear, 0.016, 8);
             }
-            if i % 2 == 0 {
-                self.cable([x, 0.20, z - 0.05], 0.09, -1.55 - 0.25 * i as f32);
-            }
         }
         // XMOD: eight small jacks, as many plugins as one likes to meet.
         for i in 0..8 {
             let at = [-0.18 - 0.19 * i as f32, 0.28, z];
             self.still(Part::Control, lathe(at, rear, &[[0.0, 0.055], [0.03, 0.055], [0.045, 0.04]], 6));
-            if [1, 2, 5].contains(&i) {
-                self.cable([at[0], at[1], z - 0.045], 0.032, -1.2 - 0.3 * i as f32);
-            }
         }
         // The mains: socket, fuse, and a plate for the number.
         self.still(Part::Control, plate([-1.78, -0.22], [0.42, 0.34], z - 0.03, z));
@@ -592,40 +560,6 @@ impl Model {
             let end = 0.9 + [0.55, 0.25, 0.45, 0.1][i];
             self.trace(Part::Print, Joint::Still, &[[0.3, y, z - 0.004], [end, y, z - 0.004]]);
         }
-    }
-
-    /// A plug of `radius` in a socket at the back, and its cable, which hangs down to the side.
-    fn cable(&mut self, from: V, radius: f32, aside: f32) {
-        let rear = [0.0, 0.0, -1.0];
-        let plug = [[0.0, radius], [0.20, radius], [0.28, radius * 0.5]];
-        self.still(Part::Control, lathe(from, rear, &plug, 14));
-        // A curve of Bézier's, as rings across it.
-        let p0 = add(from, [0.0, 0.0, -0.27]);
-        let ends = [p0, add(p0, [0.0, 0.0, -0.5]), add(p0, [aside * 0.3, -1.1, -0.5]), {
-            add(p0, [aside * 0.6, -2.6, 0.1])
-        }];
-        let at = |t: f32| {
-            let s = 1.0 - t;
-            let share = [s * s * s, 3.0 * s * s * t, 3.0 * s * t * t, t * t * t];
-            share.into_iter().zip(ends).fold([0.0; 3], |sum, (k, p)| add(sum, times(p, k)))
-        };
-        // Across its own way the ring must not roll, so all of them share one direction.
-        let side = [1.0, 0.0, 0.0];
-        let rings: Vec<Polygon> = (0..=18)
-            .map(|i| {
-                let t = i as f32 / 18.0;
-                let way = unit(sub(at((t + 0.01).min(1.0)), at((t - 0.01).max(0.0))));
-                let v = unit(cross(way, side));
-                let u = cross(v, way);
-                (0..10)
-                    .map(|k| {
-                        let (sin, cos) = (TAU * k as f32 / 10.0).sin_cos();
-                        add(at(t), times(add(times(u, cos), times(v, sin)), radius * 0.45))
-                    })
-                    .collect()
-            })
-            .collect();
-        self.still(Part::Case, skin(&rings));
     }
 }
 
@@ -656,11 +590,11 @@ impl Shot {
     }
 
     /// From the left and above, over the controls: the front, and the bottles behind it.
-    pub const SOUND: Self = Self::new(-24.0, 36.0, 13.0, [0.0, 0.0, -1.0]).aside([-0.315, 0.35]);
+    pub const SOUND: Self = Self::new(-22.0, 40.0, 14.8, [0.0, 0.0, -1.3]).aside([-0.315, 0.38]);
     /// Over the cards and the bottles.
     pub const XMOD: Self = Self::new(32.0, 40.0, 6.0, [0.0, 0.0, -1.2]);
-    /// The back, with its cables.
-    pub const SETUP: Self = Self::new(160.0, 16.0, 8.4, [0.0, -0.1, -2.0]).aside([0.0, -0.46]);
+    /// The back, with its sockets.
+    pub const SETUP: Self = Self::new(160.0, 18.0, 10.2, [0.0, -0.1, -2.0]).aside([0.24, -0.38]);
 
     /// `k` of the way to `to`.
     #[must_use]
