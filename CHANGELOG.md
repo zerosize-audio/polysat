@@ -6,6 +6,7 @@ the API.
 ## Unreleased
 
 - Every Polysat opens at the window size you chose last, in any project. Dragging the edge of the window counts too.
+- The VST3 no longer crashes in hosts that handle window messages while the editor changes a parameter.
 
 ## 0.1.1
 

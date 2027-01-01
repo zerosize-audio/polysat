@@ -3,6 +3,7 @@
 [workspace]
 resolver = "3"
 members = [".", "xtask"]
+exclude = ["vendor/egui-baseview"]
 
 [package]
 name = "polysat-plugin"
@@ -89,3 +90,8 @@ strip = "none"
 opt-level = 2
 [profile.test]
 opt-level = 2
+
+# egui-baseview 0.9.0 with one change: a host that dispatches window messages inside a frame no longer
+# ends it with a panic. See vendor/egui-baseview/README.md.
+[patch.crates-io]
+egui-baseview = { path = "vendor/egui-baseview" }
