@@ -3,8 +3,9 @@
 This project follows [semantic versioning](https://semver.org). Before 1.0, a new minor version may break
 the API.
 
-## Unreleased
+## 0.1.3
 
+- Plugin: on macOS a window that opens again after a resize fills the host's window.
 - Plugin: the header and the tab bar lie on bands of a slightly different colour, with one line at each.
 - Plugin: no window opens at a size that the host refused.
 
