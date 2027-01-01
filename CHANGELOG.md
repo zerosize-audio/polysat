@@ -3,8 +3,9 @@
 This project follows [semantic versioning](https://semver.org). Before 1.0, a new minor version may break
 the API.
 
-## Unreleased
+## 0.1.0
 
+- The plugin in `plugin`: the three saturators as a CLAP, VST3 and Audio Unit effect.
 - First version: `Saturator`, `Stereo`, `MidSide`, `Config`, `Params`, `Curve` and `Order`. Curves of
   order 3, 7 and 15 at 4x, 8x and 16x; a leveller that keeps the signal in the curve's range; a one-pole
   crossover; a dry path delayed to match.

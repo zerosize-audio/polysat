@@ -15,9 +15,9 @@ its tables in step with the code.
 
 ## Install
 
-The easy way will be [Zerosize Audio Manager](https://github.com/zerosize-audio/manager#install), a free app that installs and updates Zerosize plugins. It
-lists Polysat from the first release on. There is no release yet: until then, [build it](#building), or take the files that the **Plugin** workflow keeps with each
-run, and put the format that your DAW uses here:
+The easy way is [Zerosize Audio Manager](https://github.com/zerosize-audio/manager#install), a free app that installs and updates
+Zerosize plugins. Or take the file for your system from the [latest release](https://github.com/zerosize-audio/polysat/releases/latest), or
+[build it](#building), and put the format that your DAW uses here:
 
 | System | Folder |
 | --- | --- |

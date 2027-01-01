@@ -14,8 +14,8 @@
 <body>
 <header class="bar">
   <a class="own" href="#top">polysat <span>user guide</span></a>
-  <a href="#library">library</a>
   <a href="https://github.com/zerosize-audio/polysat">source</a>
+  <a href="https://github.com/zerosize-audio/polysat/releases/latest">download</a>
 </header>
 
 <div class="first" id="top">
@@ -56,11 +56,7 @@
   </ol>
   <h3>Install</h3>
   <p>The easy way is <a href="https://github.com/zerosize-audio/manager#install">Zerosize Audio Manager</a>, a free app for macOS, Windows and Linux. Find Polysat in its list and press <b>INSTALL</b>. It puts the plugins where your DAW looks for them and offers each update. On macOS it also clears the download mark.</p>
-  <p>Polysat is at version 0.1.0 and has no release yet. It appears in the list with the first one. Until then, <a href="https://github.com/zerosize-audio/polysat/blob/main/plugin/README.md#building">build it yourself</a> with Rust:</p>
-<pre>git clone https://github.com/zerosize-audio/polysat
-cd polysat/plugin
-cargo xtask bundle --release</pre>
-  <p>Then copy the format your DAW uses from <code>target/bundled</code>:</p>
+  <p>Or do it by hand. Take the file for your system from the <a href="https://github.com/zerosize-audio/polysat/releases/latest">latest release</a>, and copy the format your DAW uses:</p>
   <table class="keys">
     <tr><th>macOS 11+</th><td><code>~/Library/Audio/Plug-Ins</code>, in <code>CLAP</code>, <code>VST3</code> or <code>Components</code></td></tr>
     <tr><th>Windows 10+</th><td><code>C:\Program Files\Common Files</code>, in <code>CLAP</code> or <code>VST3</code></td></tr>

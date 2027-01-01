@@ -1,4 +1,6 @@
 # The plugin in `plugin`: checks, tests and builds for macOS (universal), Windows and Linux.
+# Run by hand with `release` on, it also drafts a release of the version in plugin/Cargo.toml,
+# with the notes from plugin/docs/releases. Publishing the draft tags the commit.
 name: Plugin
 
 on:
@@ -6,6 +8,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      release:
+        description: Draft a release of the version in plugin/Cargo.toml
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -98,3 +105,54 @@ jobs:
           name: polysat-${{ matrix.name }}
           path: plugin/target/bundled
           if-no-files-found: error
+
+      - name: Package the release
+        if: inputs.release
+        env:
+          LABEL: ${{ matrix.label }}
+        run: |
+          version=$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "polysat-plugin").version' | tr -d '\r')
+          name="Polysat-v$version-$LABEL"
+          mkdir -p dist "stage/$name"
+          cp -a target/bundled/Polysat.* target/bundled/INSTALL.txt target/bundled/LICENSE-* "stage/$name/"
+          case "$LABEL" in
+            # ditto keeps the signatures of the bundles whole.
+            macOS) ditto -c -k --keepParent "stage/$name" "dist/$name.zip" ;;
+            Windows) (cd stage && 7z a -tzip "../dist/$name.zip" "$name") ;;
+            Linux) (cd stage && zip -r -y "../dist/$name.zip" "$name") ;;
+          esac
+
+      - uses: actions/upload-artifact@v4
+        if: inputs.release
+        with:
+          name: release-${{ matrix.label }}
+          path: plugin/dist/*.zip
+          if-no-files-found: error
+
+  release:
+    if: inputs.release
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: plugin/dist
+      - name: Draft the release
+        run: |
+          version=$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "polysat-plugin").version')
+          if gh release view "v$version" > /dev/null 2>&1; then
+            echo "::error::v$version is there already"
+            exit 1
+          fi
+          for label in macOS Windows Linux; do test -s "dist/Polysat-v$version-$label.zip"; done
+          (cd dist && sha256sum *.zip > SHA256SUMS.txt)
+          gh release create "v$version" dist/*.zip dist/SHA256SUMS.txt --draft --target "$GITHUB_SHA" \
+            --title "Polysat $version" --notes-file "docs/releases/$version.md"
