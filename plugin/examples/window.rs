@@ -2,7 +2,7 @@
 //!
 //! `cargo run --example window -- [seconds]`, Linux with X11 and macOS only. With `check` for the
 //! seconds it moves the pointer over a button and away, and fails if the editor then stops drawing, or if
-//! the next instance does not open at the size that the host gave this one.
+//! it, opened again, or the next instance does not open at the size that the host gave this one.
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "support/clap.rs"]
@@ -17,6 +17,8 @@ trait Desk: Sized {
     fn open(size: (u32, u32)) -> Outcome<Self>;
     fn handle(&self) -> clap_sys::ext::gui::clap_window;
     fn resize(&self, size: (u32, u32)) -> Outcome;
+    /// The size of the editor in the window.
+    fn editor(&self) -> Outcome<(u32, u32)>;
     /// Move the pointer to this place, as parts of the window from its top left.
     fn point(&self, x: f64, y: f64) -> Outcome;
     /// Let the system work for this long.
@@ -66,6 +68,12 @@ mod desk {
         fn resize(&self, (w, h): (u32, u32)) -> Outcome {
             let size = ConfigureWindowAux::new().width(w).height(h);
             Ok(self.x.configure_window(self.id, &size)?.check()?)
+        }
+
+        fn editor(&self) -> Outcome<(u32, u32)> {
+            let children = self.x.query_tree(self.id)?.reply()?.children;
+            let size = self.x.get_geometry(*children.first().ok_or("no editor")?)?.reply()?;
+            Ok((size.width.into(), size.height.into()))
         }
 
         fn point(&self, x: f64, y: f64) -> Outcome {
@@ -170,6 +178,12 @@ mod desk {
             Ok(())
         }
 
+        fn editor(&self) -> Outcome<(u32, u32)> {
+            let view = self.window.contentView().ok_or("no view")?;
+            let size = view.subviews().firstObject().ok_or("no editor")?.frame().size;
+            Ok((size.width as u32, size.height as u32))
+        }
+
         fn point(&self, x: f64, y: f64) -> Outcome {
             let view = self.window.contentView().ok_or("no view")?;
             let size = view.frame().size;
@@ -255,36 +269,47 @@ fn drag_edge(
     Ok(())
 }
 
-/// The size at which the editor of a new instance opens, and stays.
+/// Open the editor of `p` and close it again. Fail unless the host is told `size` at every point, the
+/// editor has it, and asks for no other.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn next_size(id: &std::ffi::CStr) -> Outcome<(u32, u32)> {
+fn opens_at(p: &clap::Instance, size: (u32, u32)) -> Outcome {
     use std::sync::atomic::Ordering;
 
     use clap_sys::ext::gui::{CLAP_EXT_GUI, clap_plugin_gui};
 
-    let next = clap::Instance::new(id, 48_000.0);
-    let gui: &clap_plugin_gui = next.extension(CLAP_EXT_GUI).ok_or("no editor")?;
-    let (mut w, mut h) = (0, 0);
+    let gui: &clap_plugin_gui = p.extension(CLAP_EXT_GUI).ok_or("no editor")?;
+    let told = || {
+        let (mut w, mut h) = (0, 0);
+        // SAFETY: this is the thread that made the plugin.
+        assert!(unsafe { gui.get_size.expect("get_size")(p.0, &raw mut w, &raw mut h) });
+        (w, h)
+    };
     clap::RESIZE.store(0, Ordering::Release);
     // SAFETY: called in the order CLAP asks for, on the thread that made the plugin. The window
     // outlives the editor.
-    unsafe {
-        assert!(gui.create.expect("create")(next.0, API.as_ptr(), false));
-        assert!(gui.get_size.expect("get_size")(next.0, &raw mut w, &raw mut h));
-        let window = <desk::Window as Desk>::open((w, h))?;
+    let (first, real, last) = unsafe {
+        assert!(gui.create.expect("create")(p.0, API.as_ptr(), false));
+        let first = told();
+        let window = <desk::Window as Desk>::open(first)?;
         let parent = window.handle();
-        assert!(gui.set_parent.expect("set_parent")(next.0, &raw const parent));
-        gui.show.expect("show")(next.0);
+        assert!(gui.set_parent.expect("set_parent")(p.0, &raw const parent));
+        gui.show.expect("show")(p.0);
         for _ in 0..100 {
             window.run(std::time::Duration::from_millis(10));
-            next.idle();
+            p.idle();
         }
-        gui.destroy.expect("destroy")(next.0);
-    }
+        let (real, last) = (window.editor()?, told());
+        gui.destroy.expect("destroy")(p.0);
+        (first, real, last)
+    };
+    println!("  told {first:?}, is {real:?}, then told {last:?}");
     if clap::RESIZE.load(Ordering::Acquire) != 0 {
-        return Err("the next editor asked for another size than it opened at".into());
+        return Err("the editor asked for another size than it opened at".into());
     }
-    Ok((w, h))
+    if [first, real, last] != [size; 3] {
+        return Err("the size of the window was not kept".into());
+    }
+    Ok(())
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -386,11 +411,10 @@ fn main() -> Outcome {
     println!("closed after {frames} frames");
     if is_check {
         still_draws(&marks)?;
-        let (w, h) = next_size(ID)?;
-        println!("the next instance asks for {w}x{h}");
-        if (w, h) != OTHER {
-            return Err("the size of the window was not kept".into());
-        }
+        println!("this instance again:");
+        opens_at(&p, OTHER)?;
+        println!("another instance:");
+        opens_at(&Instance::new(ID, 48_000.0), OTHER)?;
     }
     Ok(())
 }

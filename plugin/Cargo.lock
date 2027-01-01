@@ -2684,7 +2684,7 @@ version = "0.1.0"
 
 [[package]]
 name = "polysat-plugin"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "clap-sys",
  "clap-wrapper",

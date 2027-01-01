@@ -82,7 +82,7 @@ impl Plugin for Polysat {
         ..AudioIOLayout::const_default()
     }];
 
-    type Editor = nice_plug_egui::EguiEditor<ui::App>;
+    type Editor = ui::Resizable;
     type SysExMessage = ();
     type BackgroundTask = Task;
 

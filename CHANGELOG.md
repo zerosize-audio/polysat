@@ -6,6 +6,10 @@ the API.
 ## Unreleased
 
 - Plugin: the VST3 no longer crashes in hosts that handle window messages while the editor changes a parameter.
+
+## 0.1.3
+
+- Plugin: on macOS a window that opens again after a resize fills the host's window.
 - Plugin: the header and the tab bar lie on bands of a slightly different colour, with one line at each.
 - Plugin: no window opens at a size that the host refused.
 

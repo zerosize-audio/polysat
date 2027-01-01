@@ -87,6 +87,13 @@ impl Size {
         window::scaled_size(DESIGN, self.zoom)
     }
 
+    /// What the next window of this instance opens at, in logical points. Another may have been resized.
+    #[must_use]
+    pub fn next(&self) -> (u32, u32) {
+        let zoom = self.file.as_deref().and_then(read).unwrap_or(self.zoom);
+        window::scaled_size(DESIGN, zoom)
+    }
+
     /// A window opens. Another may have been resized since the last one.
     pub fn open(&mut self, now: Instant) {
         if let Some(zoom) = self.file.as_deref().and_then(read) {
@@ -186,7 +193,7 @@ mod tests {
         a.choose(now, 0.75);
         assert_eq!(Size::from_file(Some(file)).wanted(), (960, 720));
         // One that was there before takes it when its window opens.
-        assert_eq!(b.wanted(), DESIGN);
+        assert_eq!((b.wanted(), b.next()), (DESIGN, (960, 720)));
         b.open(now);
         assert_eq!(b.wanted(), (960, 720));
     }
