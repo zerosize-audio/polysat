@@ -1,0 +1,7 @@
+Polysat for Windows 10 or newer, 64-bit
+
+Copy the format your DAW uses:
+  Polysat.clap  to  C:\Program Files\Common Files\CLAP
+  Polysat.vst3  to  C:\Program Files\Common Files\VST3
+
+Your DAW lists it as Polysat, an audio effect.

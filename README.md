@@ -31,7 +31,14 @@ dry again (0:32). Every part is at order 7 and brought to the level of the dry d
 [106 BPM Drum Loop 1](https://freesound.org/people/esares/sounds/431874/) by esares, CC0, from
 Freesound's MP3 preview, and each part went through [`examples/render.rs`](examples/render.rs).
 
-## Use
+## The plugin
+
+[![Polysat, the plugin: a rack unit with its lid off, the curve, the meters and the knobs](plugin/docs/sound.png)](plugin/README.md)
+
+[`plugin`](plugin/README.md) has all three saturators as one effect for a DAW: CLAP and VST3 for macOS,
+Windows and Linux, and an Audio Unit. It is a workspace of its own, so the library stays without dependencies.
+
+## Use the library
 
 ```toml
 [dependencies]
@@ -96,6 +103,7 @@ All three saturators have these methods:
 | `process_block(..)` | a block of `f32` or `f64`, in place |
 | `reset()` | forgets all sound |
 | `take_levelling_db()`, `make_up_db()` | what the leveller takes and `auto_level` gives, for meters. `MidSide` has them on each of its `channels()` |
+| `take_peak()` | how much of the curve's range is in use, from 0 to 1, for a display |
 | `latency()` | the delay in samples. It is the same as `Config::latency()` and never changes |
 
 ### The knobs
@@ -218,6 +226,7 @@ A first version.
 - `examples/render.rs` runs a raw file through it, `examples/aliasing.rs` makes the measurements,
   `examples/compare.rs` sets it against `tanh`, `examples/cost.rs` times it, and `examples/tanh.rs`
   measures the `tanh` saturators.
+- `plugin/`: the plugin, in a workspace of its own.
 - `proofs/`: the Lean proofs, those on Mathlib in `proofs/analysis`, and the Anneal specification and proof.
 
 ## Credits

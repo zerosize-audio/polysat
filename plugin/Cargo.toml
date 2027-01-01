@@ -1,0 +1,80 @@
+# A workspace of its own, so that the library next to it keeps its lock file without dependencies
+# and its older minimum Rust.
+[workspace]
+resolver = "3"
+members = [".", "xtask"]
+
+[package]
+name = "polysat-plugin"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+license = "MIT OR Apache-2.0"
+description = "POLYSAT: a saturator that cannot alias below 20 kHz (CLAP / VST3 / AU)"
+repository = "https://github.com/zerosize-audio/polysat"
+publish = false
+
+[lib]
+name = "polysat_plugin"
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+polysat = { path = ".." }
+# The maintained successor of nih-plug. The UI kit is built for its egui adapter (egui 0.37); move
+# nice-plug-egui, egui and zerosize-ui together.
+nice-plug = { version = "0.4.2", features = ["assert_process_allocs"] }
+nice-plug-egui = "0.6"
+egui = { version = "0.37", default-features = false }
+egui_glow = { version = "0.37", default-features = false }
+# The Zerosize Audio UI kit. Cargo.lock has the commit; `cargo update -p zerosize-ui` moves it.
+zerosize-ui = { git = "https://github.com/zerosize-audio/ui", branch = "main" }
+zerosize-dialog = { git = "https://github.com/zerosize-audio/ui", branch = "main" }
+# XMOD: modulation between all Zerosize plugins on the computer. Needs libclang to build.
+zerosize-xmod = { git = "https://github.com/zerosize-audio/mod.git", branch = "main" }
+zerosize-xmod-link = { git = "https://github.com/zerosize-audio/mod.git", branch = "main" }
+zerosize-xmod-ui = { git = "https://github.com/zerosize-audio/mod.git", branch = "main" }
+# zerosize-dialog leaves the choice of a Linux backend to the plugin.
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "async-std"] }
+parking_lot = "0.12"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+triple_buffer = "9"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Exports the Audio Unit (v2) factory that wraps the CLAP entry point.
+clap-wrapper = { version = "0.18", default-features = false, features = ["auv2", "parallel"] }
+
+[dev-dependencies]
+# A small host for tests/host.rs and examples/window.rs.
+clap-sys = "0.5"
+nice-assert-no-alloc = "1"
+png = "0.17"
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+x11rb = "0.13"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+cast_possible_truncation = "allow"
+cast_possible_wrap = "allow"
+cast_precision_loss = "allow"
+cast_sign_loss = "allow"
+float_cmp = "allow"
+many_single_char_names = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+similar_names = "allow"
+# Colours read as RRGGBB.
+unreadable_literal = "allow"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+# On current macOS dyld rejects a plugin dylib stripped by the system `strip`.
+strip = "none"
+
+# The saturator runs at up to 16 times the sample rate: unoptimised it is many times slower.
+[profile.dev]
+opt-level = 2
+[profile.test]
+opt-level = 2

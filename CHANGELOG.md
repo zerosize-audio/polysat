@@ -44,6 +44,10 @@ the API.
 - `polysat::tanh`: two classic saturators beside the polynomial one. `TanhConfig::new` is `tanh` at 2x to
   16x, and `TanhConfig::bands` is `tanh` on three bands of a Linkwitz-Riley crossover that sums to an
   all-pass. They alias as `tanh` does; `examples/tanh.rs` makes `docs/tanh.csv`.
+- `take_peak` reads how much of the curve's range is in use and starts measuring afresh, for a display.
+  `TanhSaturator::take_peaks` does so for the `tanh` of each band.
+- `plugin/`: Polysat as a CLAP, VST3 and Audio Unit effect with an editor, all three
+  saturators, 26 presets, undo and XMOD.
 - **Fixed:** `reset` no longer forgets the level that `auto_level` has learnt. The make-up gain used to
   start again from 0 dB and rise by all of its size within the first milliseconds of the next note, which
   cracked when a host's transport started.

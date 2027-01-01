@@ -1,0 +1,100 @@
+# The plugin in `plugin`: checks, tests and builds for macOS (universal), Windows and Linux.
+name: Plugin
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+    working-directory: plugin
+
+env:
+  CARGO_TERM_COLOR: always
+  LINUX_DEPS: >-
+    libgl-dev libx11-xcb-dev libxcb1-dev libxcb-dri2-0-dev libxcb-icccm4-dev
+    libxcb-shape0-dev libxcb-xfixes0-dev libxcursor-dev libxkbcommon-x11-dev libwayland-dev
+    libclang-dev
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      # Pinned: a new release brings new lints, and warnings are errors here.
+      - uses: dtolnay/rust-toolchain@1.100
+        with:
+          components: clippy, rustfmt
+      - run: cargo fmt --all --check
+      - run: sudo apt-get update && sudo apt-get install -y $LINUX_DEPS
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: plugin
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macos-universal, label: macOS, os: macos-latest, bundle: bundle-universal }
+          # Static C runtime, so that the plugin needs no Visual C++ redistributable.
+          - { name: windows-x86_64, label: Windows, os: windows-latest, bundle: bundle, rustflags: -C target-feature=+crt-static }
+          # The older Ubuntu, so that the plugin loads on more systems (glibc 2.35).
+          - { name: linux-x86_64, label: Linux, os: ubuntu-22.04, bundle: bundle }
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+      RUSTFLAGS: ${{ matrix.rustflags }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y $LINUX_DEPS
+
+      - uses: dtolnay/rust-toolchain@1.100
+        with:
+          targets: ${{ runner.os == 'macOS' && 'x86_64-apple-darwin,aarch64-apple-darwin' || '' }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: plugin
+          key: ${{ matrix.name }}
+
+      # Not --release: debug builds abort when the audio thread allocates.
+      - name: Test
+        run: cargo test --workspace --locked --no-fail-fast
+
+      - name: Bundle
+        run: cargo xtask ${{ matrix.bundle }} --release --locked
+
+      - name: Load the plugin
+        run: python3 .github/load_bundles.py target/bundled
+
+      - name: Check the Audio Unit
+        if: runner.os == 'macOS'
+        timeout-minutes: 10
+        run: .github/check_au.sh
+
+      - name: Add the instructions and licenses
+        run: cp .github/install/${{ matrix.label }}.txt target/bundled/INSTALL.txt && cp ../LICENSE-* target/bundled/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: polysat-${{ matrix.name }}
+          path: plugin/target/bundled
+          if-no-files-found: error
