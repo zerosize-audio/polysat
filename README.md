@@ -51,8 +51,7 @@ an Audio Unit on macOS.
 | [![The SOUND page with three curves](plugin/docs/sound-bands.png)](https://zerosize-audio.github.io/polysat/#tanh-3-band) | [![The SETUP page](plugin/docs/setup.png)](https://zerosize-audio.github.io/polysat/#setup) |
 
 Get it with [Zerosize Audio Manager](https://github.com/zerosize-audio/manager#install), or from the
-[latest release](https://github.com/zerosize-audio/polysat/releases/latest). No DAW has been tried yet:
-[say](https://github.com/zerosize-audio/polysat/issues) what you find. The plugin is in
+[latest release](https://github.com/zerosize-audio/polysat/releases/latest). The plugin is in
 [`plugin`](plugin/README.md), a workspace of its own, so the library stays without dependencies.
 
 ## Use the library

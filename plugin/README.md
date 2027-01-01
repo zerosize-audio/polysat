@@ -6,8 +6,8 @@ Polysat is a saturator for a DAW, with three types of saturation: a polynomial t
 20 kHz, `tanh`, and `tanh` on three bands. It is the [library in this repository](../README.md) with an
 editor: the same sound, sample for sample.
 
-It is a CLAP and VST3 plugin for macOS, Windows and Linux, and an Audio Unit on macOS. This is version
-0.1.0, and no DAW has been tried yet: [say](https://github.com/zerosize-audio/polysat/issues) what you find.
+It is a CLAP and VST3 plugin for macOS, Windows and Linux, and an Audio Unit on macOS. If something
+is off, [say so](https://github.com/zerosize-audio/polysat/issues).
 
 The **[user guide](https://zerosize-audio.github.io/polysat/)** has all of this with drawings you can play with and a demo to listen to. The **?** in
 the header opens it at the part about what you see. It is [`docs/index.html`](../docs/index.html), and a test keeps
