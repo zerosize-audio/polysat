@@ -34,15 +34,15 @@ use device::{Pose, Shot};
 use files::{Done, Job};
 use history::History;
 
-/// A cool crimson, with cards darker than the ground, and pink for what moves. Orange and amber would
-/// turn brown on it.
+/// Charcoal, easy on the eyes for a long session, with cards darker than the ground, and red only for
+/// what moves.
 pub const SKIN: Skin =
-    Skin::from_hex(0x9E1030, 0xFFF2F4, 0xFF9DB3).with_danger(0xFFE14D).with_neutrals(Neutrals {
+    Skin::from_hex(0x18151A, 0xE8E2E6, 0xE23A5E).with_danger(0xFFE14D).with_neutrals(Neutrals {
         line_hi: 0.42,
         line: 0.18,
         grid: 0.34,
         // The cards, which are sunk here.
-        well: 0.10,
+        well: 0.05,
         ..Neutrals::DEFAULT
     });
 /// The same in daylight, for who chooses it on SETUP: crimson on a pale rose ground.
@@ -178,10 +178,10 @@ impl View {
             _ => setup::show(ui, &cx, st, page),
         }
         let info = match st.info {
-            "" if st.tab == SOUND => "Hover any control for details. Double-click a knob to type a value.",
+            "" if st.tab == SOUND => "Hover any control for details.",
             text => text,
         };
-        prose(ui, at(40.0, 847.0, 1200.0, 24.0).left_center(), info, cx.skin.ink_2());
+        prose(ui, at(40.0, 847.0, 1200.0, 24.0).left_center(), info, cx.skin.ink_3());
         child(ui, bar).add(TabBar::new(&mut st.tab, &TABS).spread(Spread::Edges));
         st.history.follow(ui, &cx);
         note(ui, &cx, st);
