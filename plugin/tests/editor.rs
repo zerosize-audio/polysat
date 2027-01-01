@@ -9,7 +9,7 @@ use nice_plug::prelude::FloatParam;
 use polysat_plugin::engine::{Channels, Hardness, Kind, Rate};
 use polysat_plugin::presets::FACTORY;
 use polysat_plugin::spec::{BALANCE, DRIVE, LOW, ODD, VOICE};
-use polysat_plugin::ui::{DESIGN, GUIDE, SKIN, View};
+use polysat_plugin::ui::{DESIGN, SKIN, View, guide};
 
 struct Desk {
     rig: Rig,
@@ -266,7 +266,7 @@ fn help_opens_the_guide() {
     d.frame(vec![Event::PointerMoved(HELP)]);
     d.button(HELP, PointerButton::Primary, true);
     d.button(HELP, PointerButton::Primary, false);
-    assert_eq!(d.opened, [GUIDE]);
+    assert_eq!(d.opened, [guide(0, Kind::Polynomial)]);
 }
 
 #[test]

@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Polysat user guide</title>
+<meta name="description" content="How Polysat works: its three types of saturation, every control, XMOD, the presets and shortcuts.">
+<meta name="theme-color" content="#18151a">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%2318151a'/%3E%3Cpath d='M1.5 13H4C8 13 8 3 12 3H14.5' fill='none' stroke='%23e23a5e' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="preload" href="help/Geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="help/help.css">
+<script src="help/help.js" defer></script>
+</head>
+<body>
+<header class="bar">
+  <a class="own" href="#top">polysat <span>user guide</span></a>
+  <a href="#library">library</a>
+  <a href="https://github.com/zerosize-audio/polysat">source</a>
+</header>
+
+<div class="first" id="top">
+  <h1>polysat</h1>
+  <div class="say">
+    <p>A saturator with three types of saturation. One of them cannot alias below 20 kHz, however hard you drive it.</p>
+    <p>CLAP and VST3 for macOS, Windows and Linux. Audio Unit for macOS. Free and open source, and a Rust library too.</p>
+  </div>
+</div>
+
+<div class="book">
+<nav class="index" aria-label="Contents">
+  <a href="#start"><i>1</i>start</a>
+  <a href="#listen"><i>2</i>listen</a>
+  <a href="#front"><i>3</i>the front</a>
+  <a href="#types"><i>4</i>types</a>
+  <a class="sub" href="#polynomial">polynomial</a>
+  <a class="sub" href="#tanh">tanh</a>
+  <a class="sub" href="#tanh-3-band">tanh 3-band</a>
+  <a href="#stereo"><i>5</i>stereo and level</a>
+  <a href="#presets"><i>6</i>presets</a>
+  <a href="#xmod"><i>7</i>xmod</a>
+  <a href="#setup"><i>8</i>setup</a>
+  <a href="#shortcuts"><i>9</i>shortcuts</a>
+  <a href="#help"><i>10</i>if it seems off</a>
+  <a href="#library"><i>11</i>the library</a>
+</nav>
+
+<main>
+<section id="start">
+  <h2><i>1</i>start</h2>
+  <ol class="steps">
+    <li>Put Polysat on a track that has sound on it, and play.</li>
+    <li>Click the name at the top and choose a preset. Point at the name to read what it does.</li>
+    <li>Turn up <b>DRIVE</b>. The red part of the curve shows how much of it your sound uses.</li>
+    <li>Try the other two with <b>TYPE</b>, at the top left.</li>
+    <li>Turn <b>BALANCE</b> down to mix the dry sound back in.</li>
+  </ol>
+  <h3>Install</h3>
+  <p>The easy way is <a href="https://github.com/zerosize-audio/manager#install">Zerosize Audio Manager</a>, a free app for macOS, Windows and Linux. Find Polysat in its list and press <b>INSTALL</b>. It puts the plugins where your DAW looks for them and offers each update. On macOS it also clears the download mark.</p>
+  <p>Polysat is at version 0.1.0 and has no release yet. It appears in the list with the first one. Until then, <a href="https://github.com/zerosize-audio/polysat/blob/main/plugin/README.md#building">build it yourself</a> with Rust:</p>
+<pre>git clone https://github.com/zerosize-audio/polysat
+cd polysat/plugin
+cargo xtask bundle --release</pre>
+  <p>Then copy the format your DAW uses from <code>target/bundled</code>:</p>
+  <table class="keys">
+    <tr><th>macOS 11+</th><td><code>~/Library/Audio/Plug-Ins</code>, in <code>CLAP</code>, <code>VST3</code> or <code>Components</code></td></tr>
+    <tr><th>Windows 10+</th><td><code>C:\Program Files\Common Files</code>, in <code>CLAP</code> or <code>VST3</code></td></tr>
+    <tr><th>Linux</th><td><code>~/.clap</code> or <code>~/.vst3</code></td></tr>
+  </table>
+</section>
+
+<section id="listen">
+  <h2><i>2</i>listen</h2>
+  <p class="lead">One drum loop, two bars at a time. Every part is as loud as the dry drums, so you hear only the colour.</p>
+  <audio src="audio/polysat-demo.mp3" preload="none" controls></audio>
+  <ol class="parts">
+    <li><button><small>0:00</small>dry</button></li>
+    <li><button><small>0:05</small>DRIVE +6 dB</button></li>
+    <li><button><small>0:09</small>DRIVE +18 dB</button></li>
+    <li><button><small>0:14</small>DRIVE +30 dB</button></li>
+    <li><button><small>0:18</small>+12 dB, EVEN +30 %</button></li>
+    <li><button><small>0:23</small>+18 dB above 200 Hz</button></li>
+    <li><button><small>0:27</small>+24 dB, BALANCE 50 %</button></li>
+    <li><button><small>0:32</small>dry</button></li>
+  </ol>
+  <p>This is <b>POLYNOMIAL</b> at <b>ORDER</b> 7, rendered with the library that the plugin is made of. The drums are <a href="https://freesound.org/people/esares/sounds/431874/">106 BPM Drum Loop 1</a> by esares, CC0.</p>
+</section>
+
+<section id="front">
+  <h2><i>3</i>the front</h2>
+  <p class="lead">The sound is all on one page: what you choose at the top, what it does in the middle, the knobs below.</p>
+  <svg class="front" viewBox="0 0 1280 960" role="group" aria-label="Drawing of the SOUND page, with numbers that lead to the list below">
+    <rect class="d" x="1" y="1" width="1278" height="958" rx="8"/>
+    <path class="d" d="M0 60H1280M0 880H1280M40 130H1240M40 592H1240"/>
+    <path class="d" d="M40 30H134M196 24l-6 6 6 6M414 24l6 6-6 6M436 27h12l-6 7zM268 30H342"/>
+    <rect class="d" x="1028" y="13" width="76" height="34" rx="3"/><rect class="d" x="1116" y="13" width="76" height="34" rx="3"/><rect class="d" x="1204" y="13" width="36" height="34" rx="3"/><text x="1222" y="36" text-anchor="middle" style="font-size:18px">?</text>
+    <path class="d" d="M40 98H78M104 98H182M200 98H232M250 98H335M392 98H468M484 98H531M549 98H611M836 98H883M900 98H908M926 98H934M952 98H968M1044 98H1139"/><path class="r" d="M104 108H182M484 108H531M925 108H935"/>
+    <rect class="d" x="1159" y="80" width="81" height="36" rx="18"/><circle class="red" cx="1179" cy="98" r="5"/><path class="d" d="M1193 98H1212"/>
+    <path class="d" d="M40 158H87M664 158H750M40 337H616M328 178V496" style="opacity:.6"/>
+    <rect class="red" x="184" y="178" width="288" height="318" style="opacity:.14"/>
+    <path class="w" d="M40 490L54 490L69 490L83 490L98 490L112 490L126 490L141 489L155 489L170 487L184 485L198 481L213 475L227 466L242 455L256 441L270 425L285 405L299 384L314 361L328 337L342 313L357 290L371 269L386 249L400 233L414 219L429 208L443 199L458 193L472 189L486 187L501 185L515 185L530 184L544 184L558 184L573 184L587 184L602 184L616 184"/><path class="r" style="stroke-width:4" d="M184 485L191 483L198 481L206 478L213 475L220 471L227 466L234 461L242 455L249 449L256 441L263 433L270 425L278 415L285 405L292 395L299 384L306 373L314 361L321 349L328 337L335 325L342 313L350 301L357 290L364 279L371 269L378 259L386 249L393 241L400 233L407 225L414 219L422 213L429 208L436 203L443 199L450 196L458 193L465 191L472 189"/>
+    <circle class="red" cx="184" cy="485" r="6"/>
+    <circle class="red" cx="472" cy="189" r="6"/>
+    <path class="d" d="M664 476H1240"/><rect class="dot" x="673" y="178" width="20" height="298" rx="2"/>
+    <rect class="red" x="746" y="270" width="20" height="206" rx="2"/><rect class="red" x="819" y="348" width="20" height="128" rx="2"/><rect class="red" x="892" y="414" width="20" height="62" rx="2"/>
+    <path class="d" d="M40 532H60M352 532H428M664 532H738M976 532H1003"/>
+    <path class="d" d="M40 554H304M40 562H304"/><path class="w" style="stroke-width:4" d="M40 554H211M40 562H211"/>
+    <path class="d" d="M976 554H1240M976 562H1240"/><path class="w" style="stroke-width:4" d="M976 554H1134M976 562H1134"/>
+    <rect class="d" x="352" y="552" width="264" height="13"/><rect class="red" x="560" y="552" width="56" height="13"/><rect class="d" x="664" y="552" width="264" height="13"/><rect class="red" x="664" y="552" width="52" height="13"/>
+    <circle class="d" cx="120" cy="670" r="57"/><circle class="dot" cx="71" cy="642" r="6"/><path class="d" d="M96 744H144"/>
+    <circle class="d" cx="293" cy="670" r="57"/><circle class="dot" cx="333" cy="630" r="6"/><path class="d" d="M269 744H317"/>
+    <circle class="d" cx="467" cy="670" r="57"/><circle class="dot" cx="467" cy="613" r="6"/><path class="d" d="M443 744H491"/>
+    <circle class="d" cx="640" cy="670" r="57"/><circle class="dot" cx="600" cy="710" r="6"/><path class="d" d="M616 744H664"/>
+    <circle class="d" cx="813" cy="670" r="57"/><circle class="dot" cx="813" cy="613" r="6"/><path class="d" d="M789 744H837"/>
+    <circle class="d" cx="987" cy="670" r="57"/><circle class="dot" cx="1027" cy="710" r="6"/><path class="d" d="M963 744H1011"/>
+    <circle class="d" cx="1160" cy="670" r="57"/><circle class="dot" cx="1160" cy="613" r="6"/><path class="d" d="M1136 744H1184"/>
+    <path class="d" d="M40 814H145M212 814H370M484 814H642M756 814H914M1028 814H1186"/><circle class="dot" cx="212" cy="814" r="5"/><circle class="dot" cx="484" cy="814" r="5"/><circle class="dot" cx="756" cy="814" r="5"/><circle class="dot" cx="1028" cy="814" r="5"/>
+    <path class="d" d="M40 859H223M40 925H101M617 925H665M1181 925H1241"/><circle class="red" cx="69" cy="898" r="4"/>
+    <a href="#f1" aria-label="1, presets"><circle cx="232" cy="30" r="17"/><text x="232" y="37">1</text></a>
+    <a href="#f2" aria-label="2, undo, redo and help"><circle cx="990" cy="30" r="17"/><text x="990" y="37">2</text></a>
+    <a href="#f3" aria-label="3, type"><circle cx="360" cy="98" r="17"/><text x="360" y="105">3</text></a>
+    <a href="#f4" aria-label="4, channels"><circle cx="640" cy="98" r="17"/><text x="640" y="105">4</text></a>
+    <a href="#f5" aria-label="5, order or rate"><circle cx="812" cy="98" r="17"/><text x="812" y="105">5</text></a>
+    <a href="#f6" aria-label="6, auto level"><circle cx="1016" cy="98" r="17"/><text x="1016" y="105">6</text></a>
+    <a href="#f7" aria-label="7, the curve"><circle cx="88" cy="220" r="17"/><text x="88" y="227">7</text></a>
+    <a href="#f8" aria-label="8, harmonics"><circle cx="1180" cy="220" r="17"/><text x="1180" y="227">8</text></a>
+    <a href="#f9" aria-label="9, levels in and out"><circle cx="330" cy="540" r="17"/><text x="330" y="547">9</text></a>
+    <a href="#f10" aria-label="10, what is taken and given back"><circle cx="640" cy="540" r="17"/><text x="640" y="547">10</text></a>
+    <a href="#f11" aria-label="11, drive"><circle cx="120" cy="670" r="17"/><text x="120" y="677">11</text></a>
+    <a href="#f12" aria-label="12, the knobs of the type"><circle cx="553" cy="620" r="17"/><text x="553" y="627">12</text></a>
+    <a href="#f13" aria-label="13, balance and output"><circle cx="1073" cy="670" r="17"/><text x="1073" y="677">13</text></a>
+    <a href="#f14" aria-label="14, macros"><circle cx="428" cy="814" r="17"/><text x="428" y="821">14</text></a>
+    <a href="#f15" aria-label="15, help line"><circle cx="252" cy="859" r="17"/><text x="252" y="866">15</text></a>
+    <a href="#f16" aria-label="16, pages"><circle cx="358" cy="920" r="17"/><text x="358" y="927">16</text></a>
+  </svg>
+  <ol class="legend">
+    <li id="f1"><i>1</i><span><b>PRESET</b> Click the name for the list, or step with the arrows. <b>SAVE FILE</b> and <b>LOAD FILE</b> are at its end.</span></li>
+    <li id="f2"><i>2</i><span><b>UNDO</b> and <b>REDO</b>. <b>?</b> opens this guide at the part about what you see.</span></li>
+    <li id="f3"><i>3</i><span><b>TYPE</b> The saturator. It decides which knobs there are. See <a href="#types">types</a>.</span></li>
+    <li id="f4"><i>4</i><span><b>CHANNELS</b> One set of knobs, or one each for mid and side. See <a href="#stereo">stereo and level</a>.</span></li>
+    <li id="f5"><i>5</i><span><b>ORDER</b> How hard the polynomial bends. For <b>TANH</b> this is <b>RATE</b>, how many times the sample rate it runs at.</span></li>
+    <li id="f6"><i>6</i><span><b>AUTO LEVEL</b> Gives back the level that the saturation takes.</span></li>
+    <li id="f7"><i>7</i><span>The curve, from what goes in to what comes out. The red part is what your sound uses now.</span></li>
+    <li id="f8"><i>8</i><span>The harmonics this makes of a sine as loud as your sound. The first bar is the sine itself.</span></li>
+    <li id="f9"><i>9</i><span><b>IN</b> and <b>OUT</b> The peaks on the left and the right, in dB.</span></li>
+    <li id="f10"><i>10</i><span><b>LEVELLER</b> or <b>TANH</b> What the saturation takes. <b>MAKE-UP</b> What <b>AUTO LEVEL</b> gives back.</span></li>
+    <li id="f11"><i>11</i><span><b>DRIVE</b> Gain into the curve. This is the one to turn first.</span></li>
+    <li id="f12"><i>12</i><span>The knobs of the type. <b>POLYNOMIAL</b> has four, <b>TANH</b> none, <b>TANH 3-BAND</b> three.</span></li>
+    <li id="f13"><i>13</i><span><b>BALANCE</b> goes from dry to saturated. <b>OUTPUT</b> is how loud it all is.</span></li>
+    <li id="f14"><i>14</i><span><b>XMOD MACROS</b> Four values for other plugins to follow. See <a href="#xmod">xmod</a>.</span></li>
+    <li id="f15"><i>15</i><span>Says what the thing under the pointer does.</span></li>
+    <li id="f16"><i>16</i><span>The pages: <b>SOUND</b>, <b>XMOD</b> and <b>SETUP</b>.</span></li>
+  </ol>
+</section>
+
+<section id="types">
+  <h2><i>4</i>types</h2>
+  <p class="lead">Three. Move the sliders below to see what each does to a sine.</p>
+  <h3>In every type</h3>
+  <table class="range">
+    <tr><th>DRIVE</th><td>-24.0 dB to +60.0 dB</td><td>Gain into the curve. It is taken off again behind it, so the colour changes and quiet sounds keep their level.</td></tr>
+    <tr><th>BALANCE</th><td>0 % to 100 %</td><td>From the dry sound to the saturated one. The dry sound is delayed to match, so the two mix cleanly.</td></tr>
+    <tr><th>OUTPUT</th><td>-24.0 dB to +24.0 dB</td><td>Gain of everything that comes out.</td></tr>
+  </table>
+</section>
+
+<section id="polynomial">
+  <h2>polynomial</h2>
+  <div class="about">
+    <p class="lead">A curve that makes only as many harmonics as there is room for. Nothing folds back below 20 kHz.</p>
+    <p>A polynomial has a highest harmonic, and Polysat runs it at exactly the rate that harmonic needs. So there is nothing to fold back into what you hear, at any <b>DRIVE</b>.</p>
+    <p>A polynomial only works inside a range. A leveller before it turns loud sounds down so that they always fit. Turn <b>DRIVE</b> up below, and the red part stops short of the ends.</p>
+  </div>
+  <div class="toy" data-type="polynomial"></div>
+  <table class="range">
+    <tr><th>ODD</th><td>0 % to 100 %</td><td>From a straight line to the full curve: how strong the odd harmonics are.</td></tr>
+    <tr><th>EVEN</th><td>-50 % to +50 %</td><td>Moves the sound off the middle of the curve, which adds even harmonics. The sign is their polarity.</td></tr>
+    <tr><th>CUTOFF</th><td>OFF to 10.00 kHz</td><td>Only what is above it is saturated. Keeps a sub clean.</td></tr>
+    <tr><th>SAT GAIN</th><td>-24.0 dB to +24.0 dB</td><td>Gain of the saturated part, behind the curve.</td></tr>
+    <tr><th>ORDER</th><td>3, 7, 15</td><td>How hard the curve bends at its top. 3 is soft, 15 is hard and costs the most. None of them aliases.</td></tr>
+  </table>
+  <p>That holds at 48 kHz and above. At 44.1 kHz it is free of aliasing below 18.7 kHz.</p>
+</section>
+
+<section id="tanh">
+  <h2>tanh</h2>
+  <div class="about">
+    <p class="lead">The classic. The louder the sound, the more it distorts.</p>
+    <p>There is no leveller, so attacks hit the curve at full force and hard drive turns a sine into a square.</p>
+    <p>Its harmonics never end. Those too high for the sample rate come back down as tones that don't belong: the yellow bars. A higher <b>RATE</b> pushes them down.</p>
+  </div>
+  <div class="toy" data-type="tanh"></div>
+  <table class="range">
+    <tr><th>RATE</th><td>2x, 4x, 8x, 16x</td><td>How many times the sample rate it runs at. More aliases less, and costs more.</td></tr>
+  </table>
+  <h3>How much folds back</h3>
+  <p>Measured with 40 sines up to 18 kHz at a sample rate of 48 kHz. This is the aliasing below 20 kHz against the sound.</p>
+  <table class="levels">
+    <tr><th>DRIVE</th><th>+12 dB</th><th>+24 dB</th><th>+36 dB</th></tr>
+    <tr><th>TANH 4x</th><td>-126 dB</td><td>-56 dB</td><td>-33 dB</td></tr>
+    <tr><th>TANH 8x</th><td>-159 dB</td><td>-93 dB</td><td>-47 dB</td></tr>
+    <tr><th>TANH 16x</th><td>-159 dB</td><td>-146 dB</td><td>-69 dB</td></tr>
+    <tr><th>POLYNOMIAL 7</th><td>-158 dB</td><td>-158 dB</td><td>-158 dB</td></tr>
+  </table>
+</section>
+
+<section id="tanh-3-band">
+  <h2>tanh 3-band</h2>
+  <div class="about">
+    <p class="lead">One tanh each for the lows, the middle and the highs, so a loud bass leaves the rest alone.</p>
+    <p>In one curve, everything rides on the bass: whenever it swings to the top, what plays above it is squashed. Here each band has a curve to itself.</p>
+    <p>The bands meet at 300 Hz and 2.5 kHz. Move those points in <a href="#setup">setup</a>.</p>
+  </div>
+  <div class="toy" data-type="tanh-3-band"></div>
+  <table class="range">
+    <tr><th>LOW</th><td>-24.0 dB to +24.0 dB</td><td>More or less drive for the low band.</td></tr>
+    <tr><th>MID</th><td>-24.0 dB to +24.0 dB</td><td>More or less drive for the middle band.</td></tr>
+    <tr><th>HIGH</th><td>-24.0 dB to +24.0 dB</td><td>More or less drive for the high band.</td></tr>
+    <tr><th>RATE</th><td>2x, 4x, 8x, 16x</td><td>As for <a href="#tanh">tanh</a>. It aliases as much as that does.</td></tr>
+  </table>
+</section>
+
+<section id="stereo">
+  <h2><i>5</i>stereo and level</h2>
+  <table class="keys">
+    <tr><th>STEREO</th><td>One set of knobs. <b>POLYNOMIAL</b> has one leveller for both sides, so a loud side does not move the image.</td></tr>
+    <tr><th>MID/SIDE</th><td>A set of knobs for the middle and one for the sides. <b>EDIT</b> chooses the one you see.</td></tr>
+    <tr><th>AUTO LEVEL</th><td>Gives back what the saturation takes, so that <b>DRIVE</b> does not change the loudness. For <b>POLYNOMIAL</b> it follows the sound. For <b>TANH</b> it is a fixed gain: what a sound with peaks at -6 dB needs.</td></tr>
+  </table>
+</section>
+
+<section id="presets">
+  <h2><i>6</i>presets</h2>
+  <p class="lead">Twenty-six to start from. <b>SAVE FILE</b> and <b>LOAD FILE</b>, at the end of the list, keep your own outside the project.</p>
+  <dl class="presets">
+    <div><dt>Power On</dt><dd>As the library starts: full scale just reaches the top of the curve.</dd></div>
+    <div><dt>Mix Bus</dt><dd>A little of everything, for a whole mix. Leave it on.</dd></div>
+    <div><dt>Warm Iron</dt><dd>Warm: odd and even in balance, for voices and bass.</dd></div>
+    <div><dt>Single Triode</dt><dd>Mostly the second harmonic, like one triode.</dd></div>
+    <div><dt>Red Panel</dt><dd>Dense and thick, without a hard edge.</dd></div>
+    <div><dt>Into the Rails</dt><dd>The hardest curve with all the drive it can use.</dd></div>
+    <div><dt>Parallel Path</dt><dd>Strong saturation under the dry sound, which keeps its attacks.</dd></div>
+    <div><dt>Drum Bus</dt><dd>For a drum bus: body from the curve, punch from the dry sound.</dd></div>
+    <div><dt>Air Band</dt><dd>Air: only the top is saturated, and mixed in louder.</dd></div>
+    <div><dt>Presence</dt><dd>Presence from 2 kHz up, for dull recordings.</dd></div>
+    <div><dt>Clean Sub</dt><dd>Everything above 120 Hz growls, and the sub stays as it is.</dd></div>
+    <div><dt>Small Speaker</dt><dd>Harmonics of a low bass that a telephone can play.</dd></div>
+    <div><dt>Wide Grain</dt><dd>Mid and side apart: the sides get the grain, and the middle stays clear.</dd></div>
+    <div><dt>Driven Centre</dt><dd>The middle is driven and the sides are left alone.</dd></div>
+    <div><dt>Slow Glue</dt><dd>A slow leveller before a soft curve: even and close, for a bus.</dd></div>
+    <div><dt>Fast Attack</dt><dd>As fast as the leveller gets. Attacks go deep into the curve.</dd></div>
+    <div><dt>Half Wave</dt><dd>Asymmetric and half dry, for keys and guitars.</dd></div>
+    <div><dt>Curve Bypassed</dt><dd>No curve at all: the leveller alone, as a clean and quick one.</dd></div>
+    <div><dt>Classic Tanh</dt><dd>TANH: the saturation that everybody knows, with a gentle push.</dd></div>
+    <div><dt>Hot Tape</dt><dd>TANH: loud sounds get dense and the quiet ones come up.</dd></div>
+    <div><dt>Fuzz Box</dt><dd>TANH: nearly a square. It aliases a little, as such boxes do.</dd></div>
+    <div><dt>Tanh Underneath</dt><dd>TANH: a driven copy under the dry sound.</dd></div>
+    <div><dt>Three Bands</dt><dd>TANH 3-BAND: every band is driven alone, so a loud bass does not bury what is above it.</dd></div>
+    <div><dt>Bass Weight</dt><dd>TANH 3-BAND: the low band is driven, the top stays open.</dd></div>
+    <div><dt>Vocal Edge</dt><dd>TANH 3-BAND: bite in the middle, for voices and guitars.</dd></div>
+    <div><dt>Bright Dust</dt><dd>TANH 3-BAND: grain on the top only, for a dull mix.</dd></div>
+  </dl>
+</section>
+
+<section id="xmod">
+  <h2><i>7</i>xmod</h2>
+  <p class="lead">All Zerosize plugins on your computer see each other. Let something in one move something in another.</p>
+  <ol class="steps">
+    <li>Open <b>XMOD</b>. Rows are where it comes from, columns where it goes.</li>
+    <li>Click the cell where the two meet.</li>
+    <li>Press <b>+ ROUTE</b>, and choose a source and a destination.</li>
+    <li>Set <b>DEPTH</b> and <b>CURVE</b>. <b>INV</b> turns it over.</li>
+    <li><b>MUTE ALL ROUTES</b> lets you hear it without.</li>
+  </ol>
+  <h3>What Polysat shares</h3>
+  <table class="keys">
+    <tr><th>Others can use</th><td>The level of the input, how far the leveller or tanh turns down, how much of the curve is in use, the four macros, and the output as audio.</td></tr>
+    <tr><th>Others can move</th><td>Every knob of both voices, <b>OUTPUT</b>, and the input as audio.</td></tr>
+    <tr><th>Not shared</th><td><b>TYPE</b> and the other switches, and what is on <b>SETUP</b>.</td></tr>
+  </table>
+  <p>Your project keeps the routes. A plugin that is moved by another waits for it, and your DAW makes up for the wait as it does for any latency.</p>
+</section>
+
+<section id="setup">
+  <h2><i>8</i>setup</h2>
+  <table class="range">
+    <tr><th>WINDOW</th><td>0.5 ms to 100 ms</td><td>What the leveller averages over. Longer is cleaner on dense sounds, and half of it is latency. For <b>POLYNOMIAL</b>.</td></tr>
+    <tr><th>MARGIN</th><td>0.0 dB to +24.0 dB</td><td>How far below the top of the curve the leveller holds a loud sine. More is cleaner. For <b>POLYNOMIAL</b>.</td></tr>
+    <tr><th>SPLIT LOW</th><td>60 Hz to 1.00 kHz</td><td>Where the low band ends and the middle one begins. For <b>TANH 3-BAND</b>.</td></tr>
+    <tr><th>SPLIT HIGH</th><td>1.00 kHz to 10.00 kHz</td><td>Where the middle band ends and the high one begins. For <b>TANH 3-BAND</b>.</td></tr>
+    <tr><th>LATENCY</th><td></td><td>113 samples at 48 kHz to begin with. <b>TYPE</b>, <b>ORDER</b>, <b>RATE</b> and <b>WINDOW</b> change it, no knob on <b>SOUND</b> does. Your DAW makes up for it.</td></tr>
+    <tr><th>ZOOM</th><td>60 % to 250 %</td><td>The size of the window. Or drag the lower right corner.</td></tr>
+    <tr><th>DEVICE</th><td>OFF, ON</td><td>The unit behind the pages.</td></tr>
+  </table>
+</section>
+
+<section id="shortcuts">
+  <h2><i>9</i>shortcuts</h2>
+  <table class="keys">
+    <tr><th>Drag</th><td>Turn a knob. With Shift, finely.</td></tr>
+    <tr><th>Wheel</th><td>Turn the knob under the pointer.</td></tr>
+    <tr><th>Double-click</th><td>Type a value, such as <code>-6 dB</code>, <code>1.2k</code> or <code>off</code>.</td></tr>
+    <tr><th>Alt-click</th><td>Back to the default.</td></tr>
+    <tr><th>Ctrl or Cmd, Z</th><td>Undo. With Shift, redo. On <b>XMOD</b> it takes back the last change of a route.</td></tr>
+  </table>
+</section>
+
+<section id="help">
+  <h2><i>10</i>if it seems off</h2>
+  <table class="keys">
+    <tr><th>DRIVE does nothing</th><td>Is <b>BALANCE</b> up? Is <b>ODD</b> above 0 %? Is <b>CUTOFF</b> above everything in your sound?</td></tr>
+    <tr><th>It gets quieter</th><td>The gain of <b>DRIVE</b> is taken off again, so loud sounds come out quieter. Switch <b>AUTO LEVEL</b> on.</td></tr>
+    <tr><th>More drive, same sound</th><td><b>POLYNOMIAL</b> holds loud sounds at the same place on the curve. Lower <b>MARGIN</b> in setup, choose a higher <b>ORDER</b>, or take <b>TANH</b>.</td></tr>
+    <tr><th>Harsh tones that don't fit</th><td>That is <b>TANH</b> aliasing. Raise <b>RATE</b>, or take <b>POLYNOMIAL</b>.</td></tr>
+    <tr><th>macOS won't load it</th><td>Clear the download mark. This is for VST3.</td></tr>
+  </table>
+<pre>xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/Polysat.vst3</pre>
+  <p>Something else? <a href="https://github.com/zerosize-audio/polysat/issues">Tell us</a>, and say which system, DAW and format you use.</p>
+</section>
+
+<section id="library">
+  <h2><i>11</i>the library</h2>
+  <p class="lead">The three saturators are a Rust library without dependencies. Put one in a plugin or a voice of your own.</p>
+<pre>[dependencies]
+polysat = { git = "https://github.com/zerosize-audio/polysat" }</pre>
+<pre>use polysat::{Config, Params, Saturator};
+
+let mut sat = Saturator::new(Config::new(48_000.0), Params { drive_db: 6.0, ..Params::default() });
+let y: f64 = sat.process(0.5);</pre>
+  <p>It allocates when you make one, and never on the audio thread. The <a href="https://github.com/zerosize-audio/polysat#use-the-library">readme</a> has the rest. The <a href="https://github.com/zerosize-audio/polysat/blob/main/MATH_SPEC.md">maths</a> says why nothing folds back, with the measurements and what is proved.</p>
+</section>
+
+<footer>
+  Polysat by Zerosize Audio<br>
+  <a href="https://github.com/zerosize-audio/polysat">source</a> · <a href="https://github.com/zerosize-audio/polysat/blob/main/plugin/README.md">the plugin</a> · <a href="https://github.com/zerosize-audio/polysat/blob/main/MATH_SPEC.md">the maths</a>
+</footer>
+</main>
+</div>
+</body>
+</html>

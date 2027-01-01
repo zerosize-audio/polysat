@@ -33,10 +33,26 @@ Freesound's MP3 preview, and each part went through [`examples/render.rs`](examp
 
 ## The plugin
 
-[![Polysat, the plugin: a unit with its lid off, the curve, the meters and the knobs](plugin/docs/sound.png)](plugin/README.md)
+[![Polysat, the plugin: the curve and its harmonics, the meters and the knobs, over a drawing of the unit with its lid off](plugin/docs/sound.png)](https://zerosize-audio.github.io/polysat/)
 
-[`plugin`](plugin/README.md) has all three saturators as one effect for a DAW: CLAP and VST3 for macOS,
-Windows and Linux, and an Audio Unit. It is a workspace of its own, so the library stays without dependencies.
+Polysat is also an effect for your DAW, with all three saturators in it: the polynomial that cannot alias,
+[`tanh`, and `tanh` on three bands](#other-curves). It is a CLAP and VST3 plugin for macOS, Windows and Linux, and
+an Audio Unit on macOS.
+
+**[User guide](https://zerosize-audio.github.io/polysat/)** · [Install](https://zerosize-audio.github.io/polysat/#start) · [Listen](https://zerosize-audio.github.io/polysat/#listen) · [Presets](https://zerosize-audio.github.io/polysat/#presets) · [Build it](plugin/README.md#building)
+
+- **You see what it does.** The curve is lit as far as your sound reaches, beside the harmonics it makes.
+- **Mid and side** can have knobs of their own, and **AUTO LEVEL** keeps the loudness while you turn up the drive.
+- **26 presets**, from a mix bus to a fuzz box.
+- **XMOD:** other Zerosize plugins can move its knobs, and follow its sound.
+
+| TANH 3-BAND: a curve for each band | SETUP, and the back of the unit |
+| --- | --- |
+| [![The SOUND page with three curves](plugin/docs/sound-bands.png)](https://zerosize-audio.github.io/polysat/#tanh-3-band) | [![The SETUP page](plugin/docs/setup.png)](https://zerosize-audio.github.io/polysat/#setup) |
+
+There is no release yet, and no DAW has been tried. From the first release on,
+[Zerosize Audio Manager](https://github.com/zerosize-audio/manager#install) installs it and keeps it up to date. The plugin is in [`plugin`](plugin/README.md), a workspace of its
+own, so the library stays without dependencies.
 
 ## Use the library
 
@@ -227,6 +243,7 @@ A first version.
   `examples/compare.rs` sets it against `tanh`, `examples/cost.rs` times it, and `examples/tanh.rs`
   measures the `tanh` saturators.
 - `plugin/`: the plugin, in a workspace of its own.
+- `docs/index.html`: the user guide of the plugin, which `.github/workflows/pages.yml` puts on GitHub Pages.
 - `proofs/`: the Lean proofs, those on Mathlib in `proofs/analysis`, and the Anneal specification and proof.
 
 ## Credits

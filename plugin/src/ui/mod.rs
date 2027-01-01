@@ -19,13 +19,14 @@ use egui::{Align2, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
 use nice_plug::context::gui::GuiContext;
 use nice_plug::editor::ResizeHint;
 use nice_plug::editor::dpi::PhysicalSize;
-use nice_plug::prelude::FloatParam;
+use nice_plug::prelude::{Enum, FloatParam};
 use nice_plug_egui::{
     EguiEditor, EguiEditorState, EguiNiceSettings, Frame, NiceEguiApp, RepaintNotifier, baseview,
     create_egui_editor,
 };
 use zerosize_ui::{Button, Chrome, Header, Neutrals, Skin, Spread, TabBar, metrics, window};
 
+use crate::engine::Kind;
 use crate::params::PolysatParams;
 use crate::spec::{BALANCE, DRIVE};
 pub use backdrop::Device;
@@ -61,7 +62,14 @@ const SOUND: usize = 0;
 const XMOD: usize = 1;
 
 /// The user guide.
-pub const GUIDE: &str = "https://github.com/zerosize-audio/polysat/blob/main/plugin/README.md";
+pub const GUIDE: &str = "https://zerosize-audio.github.io/polysat/";
+
+/// The part of the guide about the page `tab`, and on SOUND about the type `kind`.
+#[must_use]
+pub fn guide(tab: usize, kind: Kind) -> String {
+    let part = if tab == SOUND { Kind::variants()[kind.to_index()] } else { TABS[tab] };
+    format!("{GUIDE}#{}", part.to_lowercase().replace(' ', "-"))
+}
 
 /// What the editor remembers between frames.
 #[derive(Default)]
@@ -218,10 +226,10 @@ fn header(ui: &mut Ui, cx: &Cx, st: &mut State) {
     );
     if let Some(button) = asked {
         if button.hovered() {
-            st.info = "Opens the user guide in your browser.";
+            st.info = "Opens the user guide in your browser, at the part about what you see.";
         }
         if button.clicked() {
-            ui.ctx().open_url(egui::OpenUrl::new_tab(GUIDE));
+            ui.ctx().open_url(egui::OpenUrl::new_tab(guide(st.tab, cx.params.kind.value())));
         }
     }
     if let Some(forward) = undo {
