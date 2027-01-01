@@ -79,7 +79,6 @@ fn a_project_comes_back_as_it_was() {
         l.name = FACTORY[3].name.to_owned();
         l.zoom = 1.5;
         l.has_device = false;
-        l.is_light = true;
     });
     let stored = a.serialize_fields();
     let b = make();

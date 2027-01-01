@@ -45,16 +45,6 @@ pub const SKIN: Skin =
         well: 0.05,
         ..Neutrals::DEFAULT
     });
-/// The same in daylight, for who chooses it on SETUP: crimson on a pale rose ground.
-pub const LIGHT: Skin =
-    Skin::from_hex(0xFCE8ED, 0x2A0616, 0xD3123F).with_danger(0x9C1F5B).with_neutrals(Neutrals {
-        line_hi: 0.34,
-        line: 0.14,
-        grid: 0.26,
-        // As far from the ink as it goes: white.
-        well: 1.0,
-        ..Neutrals::DEFAULT
-    });
 /// The size everything is laid out for.
 pub const DESIGN: (u32, u32) = (1280, 960);
 
@@ -138,21 +128,11 @@ impl View {
         }
     }
 
-    /// Put on the colours of the project, before anything is drawn.
-    pub fn dress(&self, ctx: &egui::Context) -> Skin {
-        let skin = if self.params.shared.look().is_light { LIGHT } else { SKIN };
-        if Skin::current(ctx) != skin {
-            skin.install(ctx);
-        }
-        skin
-    }
-
     /// Draw one frame on a [`DESIGN`]-sized area and act on its input.
     pub fn draw(&mut self, ui: &mut Ui, gui: &GuiContext) {
-        let skin = self.dress(ui.ctx());
         let now = self.params.shared.telemetry();
         let look = self.params.shared.look();
-        let cx = Cx { params: &self.params, set: gui.param_setter(), now: &now, look: &look, skin };
+        let cx = Cx { params: &self.params, set: gui.param_setter(), now: &now, look: &look, skin: SKIN };
         let st = &mut self.state;
         finish_job(ui, &cx, st);
         history::keys(ui, &cx, st);
@@ -300,7 +280,6 @@ impl NiceEguiApp for App {
         }
         ui.ctx().request_repaint_after(FRAME);
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
-            self.view.dress(ui.ctx());
             self.device.is_visible = look.has_device;
             self.device.look(self.view.shot());
             self.device.pose(self.view.pose());

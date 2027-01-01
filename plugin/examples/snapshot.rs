@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use device::Draft;
 use headless::{Rig, SR};
 use polysat_plugin::presets::FACTORY;
-use polysat_plugin::ui::{DESIGN, LIGHT, SKIN, View};
+use polysat_plugin::ui::{DESIGN, SKIN, View};
 use zerosize_ui::Chrome;
 use zerosize_xmod::{Address, Panel, Studio};
 
@@ -60,10 +60,8 @@ fn connect(rig: &Rig, others: &[Rig]) {
 /// The preset called `name` on the page `tab`.
 fn draw(dir: &Path, scale: f32, music: &[[f32; 2]], (name, tab, file): (&str, usize, &str)) {
     let factory = FACTORY.iter().find(|f| f.name == name).expect("a preset");
-    let is_light = file.ends_with("light");
     let mut rig = Rig::new();
     rig.params.apply(&rig.gui.param_setter(), &factory.sound());
-    rig.params.shared.edit(|l| l.is_light = is_light);
     rig.run(music);
     // Two more for the XMOD page, and routes in both directions.
     let studio = Studio::loopback();
@@ -80,7 +78,7 @@ fn draw(dir: &Path, scale: f32, music: &[[f32; 2]], (name, tab, file): (&str, us
     let size = egui::vec2(DESIGN.0 as f32, DESIGN.1 as f32);
     let mut device = Draft { shot: view.shot(), pose: view.pose(), size, scale, texture: None };
     let mut at = 0;
-    let image = support::render(if is_light { LIGHT } else { SKIN }, size, scale, |ui| {
+    let image = support::render(SKIN, size, scale, |ui| {
         zerosize_ui::chrome_with(ui, Chrome::Rules, tab, &mut [&mut device]);
         view.draw(ui, &rig.gui);
         // Time passes between frames: the meters need some.
@@ -103,7 +101,6 @@ fn main() {
             ("Warm Iron", 0, "sound"),
             ("Hot Tape", 0, "sound-tanh"),
             ("Bass Weight", 0, "sound-bands"),
-            ("Wide Grain", 0, "sound-light"),
             ("Wide Grain", 1, "xmod"),
             ("Warm Iron", 2, "setup"),
             ("Vocal Edge", 2, "setup-bands"),

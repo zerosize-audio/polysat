@@ -18,12 +18,11 @@ pub struct Look {
     pub name: String,
     pub zoom: f32,
     pub has_device: bool,
-    pub is_light: bool,
 }
 
 impl Default for Look {
     fn default() -> Self {
-        Self { name: FIRST.to_owned(), zoom: 1.0, has_device: true, is_light: false }
+        Self { name: FIRST.to_owned(), zoom: 1.0, has_device: true }
     }
 }
 

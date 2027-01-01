@@ -60,11 +60,11 @@ impl Part {
     /// How far its lines are from the ground's colour to the ink's, or to the accent if it glows.
     pub const fn strength(self, glow: f32) -> f32 {
         match self {
-            Self::Case => 0.27,
-            Self::Inside => 0.19,
-            Self::Control => 0.25,
-            Self::Print => 0.13,
-            Self::Glow => 0.25 + 0.25 * glow,
+            Self::Case => 0.17,
+            Self::Inside => 0.12,
+            Self::Control => 0.15,
+            Self::Print => 0.09,
+            Self::Glow => 0.16 + 0.20 * glow,
         }
     }
 }
@@ -210,6 +210,42 @@ fn plate([x, y]: [f32; 2], [w, h]: [f32; 2], back: f32, front: f32) -> Vec<Polyg
     block([x - w / 2.0, y - h / 2.0, back], [x + w / 2.0, y + h / 2.0, front])
 }
 
+/// The strokes of a letter on a grid 2 wide and 4 high: each pair of digits is a point.
+fn strokes(c: char) -> &'static [&'static str] {
+    match c {
+        'A' => &["0003142320", "0222"],
+        'B' => &["00041423120212211000"],
+        'C' => &["24040020"],
+        'D' => &["00041423211000"],
+        'E' => &["24040020", "0212"],
+        'F' => &["240400", "0212"],
+        'G' => &["240400202212"],
+        'H' => &["0004", "2024", "0222"],
+        'I' | '1' => &["1014"],
+        'L' => &["040020"],
+        'M' => &["0004122420"],
+        'N' => &["00042024"],
+        'O' | '0' => &["0004242000"],
+        'P' => &["0004242202"],
+        'R' => &["0004242202", "1220"],
+        'S' | '5' => &["240402222000"],
+        'T' => &["0424", "1410"],
+        'U' => &["04002024"],
+        'V' => &["041024"],
+        'W' => &["0400122024"],
+        'X' => &["0024", "0420"],
+        'Y' => &["041224", "1210"],
+        '/' => &["0024"],
+        '2' => &["042422020020"],
+        '3' => &["04242000", "0222"],
+        '4' => &["040222", "2420"],
+        '6' => &["240400202202"],
+        '7' => &["042410"],
+        '8' => &["0004242000", "0222"],
+        _ => &[],
+    }
+}
+
 const OUT: V = [0.0, 0.0, 1.0];
 const UP: V = [0.0, 1.0, 0.0];
 
@@ -237,6 +273,17 @@ const DIALS: [([f32; 2], f32); KNOBS] = {
     all[SAT_GAIN].0 = [-0.06, -0.28];
     all[BALANCE].0 = [0.34, -0.28];
     all[KNOBS - 1].0 = [0.74, -0.28];
+    all
+};
+/// What is printed over them, where they do not hide it. Those of the curve are the bands' in the third type.
+const NAMES: [&str; KNOBS] = {
+    let mut all = ["OUTPUT"; KNOBS];
+    all[DRIVE] = "DRIVE";
+    all[ODD] = "ODD/LOW";
+    all[EVEN] = "EVEN/MID";
+    all[CUTOFF] = "CUT/HIGH";
+    all[SAT_GAIN] = "GAIN";
+    all[BALANCE] = "BALANCE";
     all
 };
 const SWEEP: f32 = 1.5 * PI;
@@ -308,6 +355,47 @@ impl Model {
         }
     }
 
+    /// Printed text, `high`, with its middle at `at`. On the back it reads from there.
+    fn print(&mut self, text: &str, at: V, high: f32, is_back: bool) {
+        let (unit, step) = (high / 4.0, high * 0.82);
+        let across = if is_back { -1.0 } else { 1.0 };
+        let start = -step * (text.len() as f32 - 1.0) / 2.0;
+        for (i, c) in text.chars().enumerate() {
+            let middle = start + step * i as f32;
+            for stroke in strokes(c) {
+                let digit = |b: u8| f32::from(b - b'0');
+                let points: Vec<V> = (stroke.as_bytes().chunks(2))
+                    .map(|p| {
+                        let (x, y) = (middle + (digit(p[0]) - 1.0) * unit, (digit(p[1]) - 2.0) * unit);
+                        add(at, [across * x, y, 0.0])
+                    })
+                    .collect();
+                self.trace(Part::Print, Joint::Still, &points);
+            }
+        }
+    }
+
+    /// The head of a screw, with a cross in it.
+    fn screw(&mut self, part: Part, at: V, axis: V, radius: f32) {
+        self.still(part, lathe(at, axis, &[[0.0, radius], [0.012, radius], [0.02, radius * 0.7]], 12));
+        let cross = circle(add(at, times(unit(axis), 0.022)), axis, radius * 0.45, 4);
+        self.trace(part, Joint::Still, &[cross[0], cross[2]]);
+        self.trace(part, Joint::Still, &[cross[1], cross[3]]);
+    }
+
+    /// A hole with round ends in a wall that faces to the back or the front.
+    fn slot(&mut self, [x, y, z]: V, [w, h]: [f32; 2]) {
+        let r = w.min(h) / 2.0;
+        let (a, b) = (w / 2.0 - r, h / 2.0 - r);
+        let points: Vec<V> = (0..=12)
+            .map(|i| {
+                let (sin, cos) = (TAU * (i as f32 + 0.5) / 12.0).sin_cos();
+                [x + a * cos.signum() + r * cos, y + b * sin.signum() + r * sin, z]
+            })
+            .collect();
+        self.trace(Part::Print, Joint::Still, &points);
+    }
+
     fn ring(&mut self, part: Part, middle: V, axis: V, radius: f32, n: usize) {
         let mut points = circle(middle, axis, radius, n);
         points.push(points[0]);
@@ -317,6 +405,16 @@ impl Model {
     /// The panel between two cheeks, and the case without its lid, on four feet.
     fn case(&mut self) {
         self.still(Part::Case, plate([0.0, 0.0], [WIDE, HIGH], -PANEL, 0.0));
+        // A groove around the panel, its screws, and the name.
+        let (a, b, z) = (WIDE / 2.0 - 0.05, HIGH / 2.0 - 0.05, 0.004);
+        self.trace(Part::Print, Joint::Still, &[[-a, -b, z], [a, -b, z], [a, b, z], [-a, b, z], [-a, -b, z]]);
+        for (x, y) in [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)] {
+            self.screw(Part::Control, [x * (a - 0.07), y * (b - 0.07), 0.0], OUT, 0.035);
+        }
+        for x in [-1.03, 0.97] {
+            self.trace(Part::Print, Joint::Still, &[[x, -0.52, z], [x, 0.52, z]]);
+        }
+        self.print("POLYSAT", [-0.65, 0.53, z], 0.085, false);
         let (x, y) = (WIDE / 2.0, HIGH / 2.0 - 0.02);
         self.still(Part::Case, block([-x, -y, -DEEP], [x, -y + WALL, -PANEL]));
         for side in [-1.0, 1.0] {
@@ -352,6 +450,19 @@ impl Model {
         let outer = inner + side * CHEEK;
         let rings = [outline(inner, 0.0), outline(outer - side * 0.035, 0.0), outline(outer, 0.035)];
         self.still(Part::Case, skin(&rings));
+        // The grain of the wood, which bends around a knot.
+        for i in 0..13 {
+            let y = (i as f32 - 6.0) * 0.095;
+            let points: Vec<V> = (0..=24)
+                .map(|k| {
+                    let z = -0.10 - (DEEP - 0.20) * k as f32 / 24.0;
+                    let near = (-((z + 1.75) / 0.34).powi(2)).exp() * 0.085 * (-(y / 0.30).powi(2)).exp();
+                    let bend = near * if y < 0.0 { -1.0 } else { 1.0 } + 0.014 * (z * 2.3 + y * 4.0).sin();
+                    [outer + side * 0.004, y + bend, z]
+                })
+                .collect();
+            self.trace(Part::Print, Joint::Still, &points);
+        }
         for z in [-0.45, -DEEP + 0.45] {
             let bolt =
                 lathe([outer, 0.0, z], [side, 0.0, 0.0], &[[0.0, 0.07], [0.02, 0.07], [0.03, 0.055]], 16);
@@ -373,6 +484,16 @@ impl Model {
             self.trace(Part::Print, Joint::Still, &[[x + at, y - half, z], [x + at, y + half, z]]);
             self.trace(Part::Print, Joint::Still, &[[x - half, y + at, z], [x + half, y + at, z]]);
         }
+        for i in 0..4 {
+            let at = turned([x, y + SCOPE_R + 0.055, 0.052], SCOPE, TAU * (i as f32 + 0.5) / 4.0);
+            self.ring(Part::Control, at, OUT, 0.016, 8);
+        }
+        // Small steps on the two middle lines of the screen.
+        for i in -15_i8..=15 {
+            let at = f32::from(i) * SCOPE_R / 16.0;
+            self.trace(Part::Print, Joint::Still, &[[x + at, y - 0.012, z], [x + at, y + 0.012, z]]);
+            self.trace(Part::Print, Joint::Still, &[[x - 0.012, y + at, z], [x + 0.012, y + at, z]]);
+        }
         let curve = polysat::Curve::new(polysat::Order::Seven, 1.0, 0.0);
         let top = curve.eval(1.0);
         let points: Vec<V> = (0..=48)
@@ -389,7 +510,9 @@ impl Model {
         for (k, ([x, y], r)) in DIALS.into_iter().enumerate() {
             let is_large = k == DRIVE;
             let n = if is_large { 36 } else { 24 };
-            let marks = if is_large { 21 } else { 11 };
+            let marks = if is_large { 41 } else { 21 };
+            let high = if is_large { 0.05 } else { 0.036 };
+            self.print(NAMES[k], [x, y + r + 0.125, 0.004], high, false);
             for i in 0..marks {
                 let angle = SWEEP * (i as f32 / (marks - 1) as f32 - 0.5);
                 let long = if i % 5 == 0 { 0.055 } else { 0.03 };
@@ -409,9 +532,12 @@ impl Model {
             let (w, from, to) = (r * 0.045, y + r * 0.10, y + r * 0.62);
             let bar = [[x - w, from, top], [x - w, to, top], [x + w, to, top], [x + w, from, top]];
             self.trace(Part::Control, joint, &bar);
-            // Its grip.
-            for i in 0..n / 2 {
-                let angle = TAU * (i as f32 + 0.5) / (n / 2) as f32;
+            // Its grip, and a dish in the cap.
+            let mut dish = circle([x, y, high + 0.011], OUT, r * 0.5, n);
+            dish.push(dish[0]);
+            self.trace(Part::Print, joint, &dish);
+            for i in 0..n {
+                let angle = TAU * (i as f32 + 0.5) / n as f32;
                 let at = |r: f32, z: f32| turned([x, y + r, z], [x, y], angle);
                 self.trace(Part::Print, joint, &[at(r * 0.805, 0.075), at(r * 0.745, high - 0.01)]);
             }
@@ -433,10 +559,19 @@ impl Model {
         let at = |r: f32, t: f32| turned([NEEDLE[0], NEEDLE[1] + r, z], NEEDLE, (0.5 - t) * SWING);
         let arc: Vec<V> = (0..=24).map(|i| at(0.37, i as f32 / 24.0)).collect();
         self.trace(Part::Print, Joint::Still, &arc);
-        for i in 0..=10 {
-            let t = i as f32 / 10.0;
-            let long = if i % 5 == 0 { 0.07 } else { 0.04 };
+        let inner: Vec<V> = (0..=24).map(|i| at(0.33, i as f32 / 24.0)).collect();
+        self.trace(Part::Print, Joint::Still, &inner);
+        for i in 0..=20 {
+            let t = i as f32 / 20.0;
+            let long = if i % 5 == 0 { 0.07 } else { 0.035 };
             self.trace(Part::Print, Joint::Still, &[at(0.37, t), at(0.37 + long, t)]);
+        }
+        for (text, t) in [("0", 0.0), ("20", 0.5), ("40", 1.0)] {
+            self.print(text, at(0.47, t), 0.035, false);
+        }
+        self.print("LEVEL", [x, y + 0.03, z], 0.04, false);
+        for (a, b) in [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)] {
+            self.ring(Part::Control, [x + a * (w / 2.0 + 0.03), y + b * (h / 2.0 + 0.03), z], OUT, 0.014, 8);
         }
         let hub: Vec<V> = (0..=10).map(|i| at(0.05, i as f32 / 5.0 - 0.5)).collect();
         self.trace(Part::Control, Joint::Still, &hub);
@@ -447,8 +582,11 @@ impl Model {
 
     /// CHANNELS, ORDER and AUTO LEVEL, the switch for the power and its lamp.
     fn switches(&mut self) {
-        for (x, lean) in [(1.14, 0.06), (1.34, -0.06), (1.54, 0.06)] {
+        self.print("POWER", [1.82, -0.25, 0.004], 0.034, false);
+        for (x, lean, name) in [(1.14, 0.06, "M/S"), (1.34, -0.06, "ORDER"), (1.54, 0.06, "AUTO")] {
+            self.print(name, [x, -0.25, 0.004], 0.034, false);
             let foot = [x, -0.42, 0.0];
+            self.ring(Part::Print, [x, -0.42, 0.004], OUT, 0.072, 16);
             self.still(Part::Control, lathe(foot, OUT, &[[0.0, 0.05], [0.025, 0.05]], 6));
             self.still(Part::Control, lathe(foot, OUT, &[[0.025, 0.03], [0.05, 0.026]], 10));
             self.still(Part::Control, limb([x, -0.42, 0.05], [x, -0.42 + lean, 0.17], [0.013, 0.022], 8));
@@ -465,6 +603,7 @@ impl Model {
         let floor = -HIGH / 2.0 + 0.01 + WALL;
         let board = floor + 0.07;
         self.still(Part::Inside, block([-1.95, board - 0.02, -1.55], [1.95, board, -0.25]));
+        self.parts(board);
         // A card for each doubling, and each higher than the one before.
         for (side, k) in [-1.0, 1.0].into_iter().flat_map(|side| (0..4_u8).map(move |k| (side, k))) {
             let x = side * (1.75 - 0.27 * f32::from(k));
@@ -477,6 +616,12 @@ impl Model {
                 for y in [board + 0.10, board + 0.28] {
                     let (a, b) = (x + 0.015, x + 0.045);
                     self.still(Part::Inside, block([a, y, z], [b, y + 0.10, z + 0.12]));
+                    for leg in 0..5 {
+                        let z = z + 0.012 + 0.024 * f32::from(leg as u8);
+                        for (y, to) in [(y, y - 0.018), (y + 0.10, y + 0.118)] {
+                            self.trace(Part::Print, Joint::Still, &[[b, y, z], [a + 0.004, to, z]]);
+                        }
+                    }
                 }
             }
         }
@@ -487,6 +632,14 @@ impl Model {
         let donut: Vec<[f32; 2]> = vec![[0.0, 0.34], [0.05, 0.42], [0.28, 0.42], [0.33, 0.34]];
         self.still(Part::Inside, lathe([-1.35, floor, -2.25], UP, &donut, 28));
         self.still(Part::Inside, lathe([-1.35, floor + 0.33, -2.25], UP, &[[0.0, 0.16], [0.02, 0.16]], 20));
+        // Its winding goes around the ring.
+        for i in 0..44 {
+            let (sin, cos) = (TAU * i as f32 / 44.0).sin_cos();
+            let at = |r: f32, y: f32| [-1.35 + r * cos, floor + y, -2.25 + r * sin];
+            let turn = [at(0.17, 0.334), at(0.34, 0.334), at(0.424, 0.28), at(0.424, 0.05)];
+            self.trace(Part::Print, Joint::Still, &turn);
+        }
+        self.screw(Part::Inside, [-1.35, floor + 0.35, -2.25], UP, 0.06);
         for x in [-0.55, -0.15, 0.25] {
             let can = [[0.0, 0.15], [0.56, 0.15], [0.59, 0.13]];
             self.still(Part::Inside, lathe([x, floor, -2.35], UP, &can, 20));
@@ -494,11 +647,70 @@ impl Model {
             let at = [x, y, -2.35];
             self.trace(Part::Inside, Joint::Still, &[add(at, [-r, 0.0, 0.0]), add(at, [r, 0.0, 0.0])]);
             self.trace(Part::Inside, Joint::Still, &[add(at, [0.0, 0.0, -r]), add(at, [0.0, 0.0, r])]);
+            self.ring(Part::Print, [x, floor + 0.50, -2.35], UP, 0.152, 20);
+            self.ring(Part::Print, [x, floor + 0.10, -2.35], UP, 0.152, 20);
+            self.still(Part::Inside, lathe([x, floor, -2.35], UP, &[[0.0, 0.18], [0.05, 0.18]], 20));
         }
         self.still(Part::Inside, block([0.75, floor, -2.62], [1.95, floor + 0.06, -2.02]));
         for i in 0..9 {
             let x = 0.78 + 0.138 * i as f32;
             self.still(Part::Inside, block([x, floor + 0.06, -2.62], [x + 0.035, floor + 0.60, -2.02]));
+        }
+        // Three regulators are screwed to its foot.
+        for x in [0.95, 1.35, 1.75] {
+            self.still(Part::Inside, block([x - 0.07, floor, -2.00], [x + 0.07, floor + 0.20, -1.95]));
+            self.screw(Part::Inside, [x, floor + 0.15, -1.95], OUT, 0.03);
+            for leg in [-0.04, 0.0, 0.04] {
+                let (x, y) = (x + leg, floor + 0.01);
+                self.trace(Part::Print, Joint::Still, &[[x, y, -1.95], [x, y, -1.86]]);
+            }
+        }
+    }
+
+    /// What is soldered to the board: resistors, small capacitors, relays, and the tracks between them.
+    fn parts(&mut self, board: f32) {
+        for (x, z) in [(-1.88, -0.32), (1.88, -0.32), (-1.88, -1.48), (1.88, -1.48), (0.0, -0.32)] {
+            self.screw(Part::Inside, [x, board, z], UP, 0.04);
+        }
+        for side in [-1.0, 1.0] {
+            for i in 0..6 {
+                let z = -1.43 + 0.085 * i as f32;
+                let (a, b) = (side * 0.58, side * 0.78);
+                let y = board + 0.03;
+                self.still(Part::Inside, limb([a, y, z], [b, y, z], [0.022, 0.022], 8));
+                self.trace(Part::Print, Joint::Still, &[[a - side * 0.05, board, z], [a, y, z]]);
+                self.trace(Part::Print, Joint::Still, &[[b, y, z], [b + side * 0.05, board, z]]);
+                for band in [0.25, 0.4, 0.55] {
+                    self.ring(Part::Print, [a + (b - a) * band, y, z], [1.0, 0.0, 0.0], 0.024, 8);
+                }
+            }
+            for i in 0..3 {
+                let foot = [side * 0.68, board, -0.38 - 0.16 * i as f32];
+                self.still(Part::Inside, lathe(foot, UP, &[[0.0, 0.055], [0.17, 0.055], [0.18, 0.045]], 14));
+                self.ring(Part::Print, add(foot, [0.0, 0.02, 0.0]), UP, 0.057, 14);
+            }
+            // Tracks from the cards to the bottles, each around the one before.
+            for i in 0..5 {
+                let (y, by) = (board + 0.003, 0.035 * i as f32);
+                let way = [[side * 0.90, y, -1.02 + by], [side * (0.62 - by), y, -1.02 + by]];
+                self.trace(Part::Print, Joint::Still, &way);
+                self.trace(Part::Print, Joint::Still, &[way[1], [side * 0.49, y, -0.89 + by * 0.4]]);
+            }
+            self.still(
+                Part::Inside,
+                block([side * 0.16 - 0.10, board, -1.46], [side * 0.16 + 0.10, board + 0.14, -1.30]),
+            );
+        }
+        // Relays behind the board, which take the whole unit out of the way of the sound.
+        let floor = board - 0.07;
+        for i in 0..4 {
+            let x = -0.72 + 0.36 * i as f32;
+            self.still(Part::Inside, block([x, floor, -1.92], [x + 0.26, floor + 0.20, -1.72]));
+            let y = floor + 0.204;
+            let label =
+                [[x + 0.04, y, -1.88], [x + 0.22, y, -1.88], [x + 0.22, y, -1.76], [x + 0.04, y, -1.76]];
+            self.trace(Part::Print, Joint::Still, &label);
+            self.trace(Part::Print, Joint::Still, &[label[3], label[0]]);
         }
     }
 
@@ -512,6 +724,20 @@ impl Model {
         self.still(Part::Inside, lathe(add(foot, [0.0, 0.18, 0.0]), UP, &[[0.0, 0.075], [0.36, 0.075]], 10));
         for y in [0.16, 0.56] {
             self.still(Part::Inside, lathe(add(foot, [0.0, y, 0.0]), UP, &[[0.0, 0.11], [0.015, 0.11]], 16));
+        }
+        // The grid's wire, its two rods, the getter under the top, and the pins.
+        for i in 0..9 {
+            self.ring(Part::Print, add(foot, [0.0, 0.21 + 0.038 * i as f32, 0.0]), UP, 0.078, 12);
+        }
+        for x in [-0.095, 0.095] {
+            self.trace(Part::Print, Joint::Still, &[add(foot, [x, 0.12, 0.0]), add(foot, [x, 0.60, 0.0])]);
+        }
+        self.ring(Part::Print, add(foot, [0.0, 0.67, 0.0]), UP, 0.05, 14);
+        self.ring(Part::Print, add(foot, [0.0, 0.69, 0.0]), UP, 0.05, 14);
+        for i in 0..9 {
+            let (sin, cos) = (TAU * i as f32 / 10.0).sin_cos();
+            let at = |y: f32| add(foot, [0.10 * cos, y, 0.10 * sin]);
+            self.trace(Part::Print, Joint::Still, &[at(0.092), at(0.14)]);
         }
         // The heater looks out above and below the anode.
         for (a, b) in [(0.10, 0.16), (0.575, 0.64)] {
@@ -530,6 +756,11 @@ impl Model {
         for x in [1.75, 1.33, 0.75, 0.33] {
             self.still(Part::Control, plate([x, 0.20], [0.30, 0.36], z - 0.02, z));
             self.still(Part::Control, lathe([x, 0.20, z - 0.02], rear, &[[0.0, 0.125], [0.03, 0.125]], 20));
+            for (a, b) in [(-0.115, 0.145), (0.115, -0.145)] {
+                self.screw(Part::Control, [x + a, 0.20 + b, z - 0.02], rear, 0.018);
+            }
+            self.still(Part::Control, plate([x, 0.345], [0.07, 0.035], z - 0.05, z - 0.02));
+            self.ring(Part::Control, [x, 0.20, z - 0.052], rear, 0.105, 20);
             for pin in 0..3 {
                 let (sin, cos) = (TAU * (pin as f32 + 0.25) / 3.0).sin_cos();
                 let at = [x + 0.06 * cos, 0.20 + 0.06 * sin, z - 0.052];
@@ -539,7 +770,30 @@ impl Model {
         // XMOD: eight small jacks, as many plugins as one likes to meet.
         for i in 0..8 {
             let at = [-0.18 - 0.19 * i as f32, 0.28, z];
+            self.ring(Part::Control, add(at, [0.0, 0.0, -0.047]), rear, 0.022, 10);
+            self.print(&(i + 1).to_string(), [at[0], 0.18, z - 0.004], 0.04, true);
             self.still(Part::Control, lathe(at, rear, &[[0.0, 0.055], [0.03, 0.055], [0.045, 0.04]], 6));
+        }
+        for (text, x, y, high) in [
+            ("IN L", 1.75, -0.05, 0.05),
+            ("IN R", 1.33, -0.05, 0.05),
+            ("OUT L", 0.75, -0.05, 0.05),
+            ("OUT R", 0.33, -0.05, 0.05),
+            ("XMOD", -0.845, 0.42, 0.06),
+            ("FUSE", -1.35, -0.36, 0.045),
+            ("MAINS", -1.78, 0.02, 0.045),
+            ("POLYSAT", 0.90, -0.205, 0.065),
+        ] {
+            self.print(text, [x, y, z - 0.005], high, true);
+        }
+        // The air for the bottles, and a post for the earth.
+        for (i, y) in (0..14).flat_map(|i| [(i, -0.10), (i, -0.29), (i, -0.48)]) {
+            self.slot([-0.06 - 0.075 * i as f32, y, z - 0.004], [0.032, 0.14]);
+        }
+        self.still(Part::Control, lathe([2.08, -0.32, z], rear, &[[0.0, 0.05], [0.04, 0.05]], 6));
+        self.still(Part::Control, lathe([2.08, -0.32, z - 0.04], rear, &[[0.0, 0.028], [0.07, 0.028]], 12));
+        for (x, y) in [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0), (0.0, 1.0), (0.0, -1.0)] {
+            self.screw(Part::Control, [x * (WIDE / 2.0 - 0.10), y * 0.55, z], rear, 0.032);
         }
         // The mains: socket, fuse, and a plate for the number.
         self.still(Part::Control, plate([-1.78, -0.22], [0.42, 0.34], z - 0.03, z));
@@ -556,7 +810,7 @@ impl Model {
         };
         self.trace(Part::Print, Joint::Still, &label(1.4, 0.36));
         for i in 0..4 {
-            let y = -0.20 - 0.08 * i as f32;
+            let y = -0.28 - 0.055 * i as f32;
             let end = 0.9 + [0.55, 0.25, 0.45, 0.1][i];
             self.trace(Part::Print, Joint::Still, &[[0.3, y, z - 0.004], [end, y, z - 0.004]]);
         }

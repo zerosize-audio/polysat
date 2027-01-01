@@ -4,11 +4,11 @@ use egui::{Align2, Rect, Ui, pos2, vec2};
 use zerosize_ui::{Capsule, Stepper, Type};
 
 use super::State;
-use super::control::{Cx, caption, label, options, prose, row, rule, slider};
+use super::control::{Cx, caption, label, prose, row, rule, slider};
 use crate::engine::Kind;
 use crate::spec::{MARGIN, SPLIT_HIGH, SPLIT_LOW, WINDOW};
 
-const ROW: f32 = 104.0;
+const ROW: f32 = 124.0;
 /// Width of the names, and where the remarks begin.
 const NAME_W: f32 = 150.0;
 const ABOUT_X: f32 = 590.0;
@@ -47,7 +47,6 @@ pub fn show(ui: &mut Ui, cx: &Cx, st: &mut State, at: Rect) {
     let common = [
         ("LATENCY", latency.as_str()),
         ("ZOOM", "Or drag the lower right corner."),
-        ("COLOURS", "Of the editor, in this project."),
         ("DEVICE", "The unit behind the pages."),
     ];
     let rows: Vec<_> = own.iter().map(|(about, _, spec)| (spec.name, *about)).chain(common).collect();
@@ -81,12 +80,7 @@ pub fn show(ui: &mut Ui, cx: &Cx, st: &mut State, at: Rect) {
             shared.edit(|l| l.zoom = percent as f32 / 100.0);
         }
     });
-    let mut look = usize::from(cx.look.is_light);
-    options(ui, body(n + 2), &["DARK", "LIGHT"], &mut look, "colours");
-    if (look == 1) != cx.look.is_light {
-        shared.edit(|l| l.is_light = look == 1);
-    }
-    row(ui, body(n + 3), 0.0, |ui| {
+    row(ui, body(n + 2), 0.0, |ui| {
         let mut on = cx.look.has_device;
         let name = if on { "ON" } else { "OFF" };
         let w = Capsule::width_for(ui, "OFF");

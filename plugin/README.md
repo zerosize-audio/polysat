@@ -113,7 +113,7 @@ output stays below +24 dB.
 
 The first two are there for POLYNOMIAL, the other two for TANH 3-BAND. The latency is 113 samples at 48 kHz to
 begin with. TYPE, ORDER, RATE and WINDOW change it, and no knob on SOUND does.
-ZOOM, the [light colours](docs/sound-light.png) and the device behind the pages are saved with the project.
+ZOOM and the device behind the pages are saved with the project.
 
 ## Building
 

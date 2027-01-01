@@ -9,8 +9,7 @@ use nice_plug::prelude::FloatParam;
 use polysat_plugin::engine::{Channels, Hardness, Kind, Rate};
 use polysat_plugin::presets::FACTORY;
 use polysat_plugin::spec::{BALANCE, DRIVE, LOW, ODD, VOICE};
-use polysat_plugin::ui::{DESIGN, GUIDE, LIGHT, SKIN, View};
-use zerosize_ui::Skin;
+use polysat_plugin::ui::{DESIGN, GUIDE, SKIN, View};
 
 struct Desk {
     rig: Rig,
@@ -147,8 +146,7 @@ const BANDS: Pos2 = pos2(292.0, 98.0);
 const RATE_4X: Pos2 = pos2(932.0, 98.0);
 const LOW_KNOB: Pos2 = pos2(328.0, 670.0);
 const SETUP: Pos2 = pos2(1210.0, 925.0);
-const COLOURS_LIGHT: Pos2 = pos2(258.0, 544.0);
-const DEVICE: Pos2 = pos2(230.0, 648.0);
+const DEVICE: Pos2 = pos2(230.0, 634.0);
 
 #[test]
 fn knobs_are_dragged_typed_and_reset() {
@@ -257,11 +255,6 @@ fn a_preset_is_chosen_from_the_list() {
 fn setup_changes_the_looks() {
     let mut d = Desk::new();
     d.click(SETUP);
-    d.wait();
-    d.click(COLOURS_LIGHT);
-    d.frame(vec![]);
-    assert!(d.rig.params.shared.look().is_light);
-    assert_eq!(Skin::current(&d.ctx), LIGHT);
     d.wait();
     d.click(DEVICE);
     assert!(!d.rig.params.shared.look().has_device);
