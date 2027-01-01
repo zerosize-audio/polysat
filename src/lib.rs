@@ -571,11 +571,17 @@ macro_rules! chain_methods {
             self.0.latency
         }
 
-        /// The largest value that the curve has been given since the last `reset`, as a part of
-        /// what it can take. It never exceeds 1.
+        /// The largest value that the curve has been given since the last `reset` or
+        /// [`take_peak`](Self::take_peak), as a part of what it can take. It never exceeds 1.
         #[must_use]
         pub fn peak(&self) -> f64 {
             self.0.core.peak
+        }
+
+        /// [`peak`](Self::peak), and starts measuring afresh. For a display of how much of the curve
+        /// is in use.
+        pub fn take_peak(&mut self) -> f64 {
+            std::mem::take(&mut self.0.core.peak)
         }
 
         /// The lowest gain that the leveller has applied since the last `reset` or

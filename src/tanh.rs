@@ -272,6 +272,8 @@ pub struct TanhSaturator {
     /// What makes the latency a whole number of samples.
     align: Option<Delay>,
     latency: usize,
+    /// The largest value that the `tanh` of each band was given.
+    peaks: [f64; 3],
 }
 
 impl TanhSaturator {
@@ -299,6 +301,7 @@ impl TanhSaturator {
             inv_drive: [1.0 / knobs[0], 1.0 / knobs[1], 1.0 / knobs[2]],
             align: (delay > 0).then(|| Delay::new(delay, 0.0)),
             latency,
+            peaks: [0.0; 3],
         }
     }
 
@@ -344,12 +347,20 @@ impl TanhSaturator {
         if let Some(align) = &mut self.align {
             align.fill(0.0);
         }
+        self.peaks = [0.0; 3];
     }
 
     /// The delay from input to output, in samples.
     #[must_use]
     pub fn latency(&self) -> usize {
         self.latency
+    }
+
+    /// The largest value that `tanh` has been given since the last call or `reset`, drive included,
+    /// for the low, the middle and the high band. Without bands only the first is used. For a
+    /// display of how much of the curve is in use: `tanh` of it is the part.
+    pub fn take_peaks(&mut self) -> [f64; 3] {
+        std::mem::take(&mut self.peaks)
     }
 
     /// One sample at the top rate.
@@ -360,14 +371,16 @@ impl TanhSaturator {
             self.inv_drive = [1.0 / low, 1.0 / middle, 1.0 / high];
         }
         let [low, middle, high, balance, output] = self.knobs.now;
-        let (dry, wet) = match &mut self.crossover {
-            Some(crossover) => {
-                let bands = crossover.process(x);
-                let drives = [low, middle, high];
-                let wet: f64 = (0..3).map(|j| (drives[j] * bands[j]).tanh() * self.inv_drive[j]).sum();
-                (bands.iter().sum::<f64>(), wet)
-            }
-            None => (x, (low * x).tanh() * self.inv_drive[0]),
+        let (dry, wet) = if let Some(crossover) = &mut self.crossover {
+            let bands = crossover.process(x);
+            let driven = [low * bands[0], middle * bands[1], high * bands[2]];
+            self.peaks = std::array::from_fn(|j| self.peaks[j].max(driven[j].abs()));
+            let wet: f64 = (0..3).map(|j| driven[j].tanh() * self.inv_drive[j]).sum();
+            (bands.iter().sum::<f64>(), wet)
+        } else {
+            let driven = low * x;
+            self.peaks[0] = self.peaks[0].max(driven.abs());
+            (x, driven.tanh() * self.inv_drive[0])
         };
         let y = output * (dry + balance * (wet - dry));
         self.align.as_mut().map_or(y, |align| align.push(y))

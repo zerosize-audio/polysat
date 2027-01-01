@@ -115,6 +115,29 @@ fn the_leveller_keeps_every_peak_in_range() {
     }
 }
 
+/// Each reading covers what came after the one before, and reading changes nothing else.
+#[test]
+fn a_taken_peak_starts_afresh() {
+    let run = |takes: bool| {
+        let mut sat = Saturator::new(config(Order::Seven), Params::default());
+        let mut peaks = Vec::new();
+        let out: Vec<f64> = (0..30_000)
+            .map(|n| {
+                if takes && n % 10_000 == 0 {
+                    peaks.push(sat.take_peak());
+                }
+                sat.process(if n < 10_000 { 0.5 * (f64::from(n) * 0.05).sin() } else { 0.0 })
+            })
+            .collect();
+        peaks.push(sat.take_peak());
+        (out, peaks)
+    };
+    let (out, peaks) = run(true);
+    assert_eq!(peaks[0], 0.0);
+    assert!(peaks[1] > 0.3 && peaks[3] == 0.0, "{peaks:?}");
+    assert_eq!(run(false).0, out);
+}
+
 /// A loud sine lands the margin below the top of the range, whatever the drive. A straight curve
 /// shows where: its output is the levelled sine with the drive taken off.
 #[test]

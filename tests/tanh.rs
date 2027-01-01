@@ -162,3 +162,25 @@ fn blocks_of_f32_are_the_samples_one_by_one() {
     block.chunks_mut(100).for_each(|chunk| sat.process_block(chunk));
     assert!(block.iter().zip(&want).all(|(a, b)| a.to_bits() == (*b as f32).to_bits()));
 }
+
+/// Each band has its own, with its drive, and each reading covers what came after the one before.
+#[test]
+fn the_peaks_are_what_each_tanh_was_given() {
+    let params = TanhParams { drive_db: 20.0, band_db: [0.0, 6.0, 0.0], ..TanhParams::default() };
+    let sine = |n: i32, hz: f64| 0.25 * (f64::from(n) * std::f64::consts::TAU * hz / 48_000.0).sin();
+    let mut one = TanhSaturator::new(TanhConfig::new(48_000.0), params);
+    let mut bands = TanhSaturator::new(TanhConfig::bands(48_000.0), params);
+    for n in 0..9_600 {
+        one.process(sine(n, 900.0));
+        bands.process(sine(n, 900.0));
+        if n == 4_800 {
+            one.take_peaks();
+            bands.take_peaks();
+        }
+    }
+    let [all, none, _] = one.take_peaks();
+    assert!((all - 2.5).abs() < 0.01 && none == 0.0, "{all}");
+    let [low, middle, high] = bands.take_peaks();
+    assert!((4.5..5.1).contains(&middle) && low < 0.2 && high < 0.2, "{low} {middle} {high}");
+    assert_eq!(bands.take_peaks(), [0.0; 3]);
+}
