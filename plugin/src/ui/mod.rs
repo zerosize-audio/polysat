@@ -261,6 +261,7 @@ pub struct App {
     view: View,
     device: Device,
     gui: Option<GuiContext>,
+    repaint: RepaintNotifier,
     /// The first frame of a window asks for the size of the project.
     opening: bool,
 }
@@ -291,7 +292,9 @@ impl NiceEguiApp for App {
         if std::mem::take(&mut self.opening) && size != wanted {
             window::request_size(ui.ctx(), wanted);
         }
-        ui.ctx().request_repaint_after(FRAME);
+        // Not through egui: on macOS a request made while a frame is drawn is lost when the frame ends,
+        // and egui makes no second one. This one waits for the window's timer.
+        self.repaint.request_repaint();
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
             self.device.is_visible = look.has_device;
             self.device.look(self.view.shot());
@@ -337,10 +340,11 @@ pub fn editor(params: Arc<PolysatParams>) -> Option<EguiEditor<App>> {
     // egui does its own gamma. Asking for an sRGB framebuffer changes nothing on screen, and the
     // window does not open where the driver has none.
     settings.graphics.gl_config.srgb = false;
+    let repaint = RepaintNotifier::new();
     create_egui_editor(
         EguiEditorState::from_size(PhysicalSize::new(w, h), 1.0),
-        RepaintNotifier::new(),
+        repaint.clone(),
         settings,
-        App { view: View::new(params), device: Device::default(), gui: None, opening: true },
+        App { view: View::new(params), device: Device::default(), gui: None, repaint, opening: true },
     )
 }

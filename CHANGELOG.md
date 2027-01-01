@@ -3,6 +3,10 @@
 This project follows [semantic versioning](https://semver.org). Before 1.0, a new minor version may break
 the API.
 
+## Unreleased
+
+- Plugin: on macOS the editor no longer stops moving until the pointer does.
+
 ## 0.1.0
 
 - The plugin in `plugin`: the three saturators as a CLAP, VST3 and Audio Unit effect.
