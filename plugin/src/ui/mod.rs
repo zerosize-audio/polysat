@@ -13,6 +13,7 @@ mod setup;
 mod sound;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use egui::{Align2, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
@@ -48,6 +49,9 @@ pub const SKIN: Skin =
     });
 /// The size everything is laid out for.
 pub const DESIGN: (u32, u32) = (1280, 960);
+
+/// The frames drawn by all windows so far, for the check in `examples/window.rs` that they never stop.
+pub static FRAMES: AtomicU32 = AtomicU32::new(0);
 
 const FRAME: Duration = Duration::from_millis(16);
 /// The bands of the header and the tabs: this much of the ink over the ground.
@@ -277,6 +281,7 @@ impl NiceEguiApp for App {
 
     fn ui(&mut self, ui: &mut Ui, frame: &mut Frame) {
         let Some(gui) = &self.gui else { return };
+        FRAMES.fetch_add(1, Ordering::Relaxed);
         let shared = self.view.params.shared.clone();
         let logical = frame.baseview_window().size().logical;
         let size = (logical.width.round() as u32, logical.height.round() as u32);

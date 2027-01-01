@@ -53,6 +53,17 @@ png = "0.17"
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 x11rb = "0.13"
 
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+# The versions that baseview has.
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std", "objc2-core-foundation", "NSApplication", "NSEvent", "NSGraphics", "NSGraphicsContext", "NSResponder",
+    "NSRunningApplication", "NSView", "NSWindow",
+] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std", "objc2-core-foundation", "NSArray", "NSDate", "NSGeometry", "NSObjCRuntime", "NSRunLoop", "NSString",
+] }
+
 [lints.clippy]
 pedantic = { level = "warn", priority = -1 }
 cast_possible_truncation = "allow"
