@@ -3,6 +3,10 @@
 This project follows [semantic versioning](https://semver.org). Before 1.0, a new minor version may break
 the API.
 
+## Unreleased
+
+- Every Polysat opens at the window size you chose last, in any project. Dragging the edge of the window counts too.
+
 ## 0.1.1
 
 - Plugin: on macOS the editor no longer stops moving until the pointer does.

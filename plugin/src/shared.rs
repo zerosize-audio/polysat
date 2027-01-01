@@ -16,19 +16,17 @@ use crate::presets::FIRST;
 pub struct Look {
     /// Of the preset that was loaded or saved last.
     pub name: String,
-    pub zoom: f32,
     pub has_device: bool,
 }
 
 impl Default for Look {
     fn default() -> Self {
-        Self { name: FIRST.to_owned(), zoom: 1.0, has_device: true }
+        Self { name: FIRST.to_owned(), has_device: true }
     }
 }
 
 impl Look {
     fn sanitized(mut self) -> Self {
-        self.zoom = if self.zoom.is_finite() { self.zoom.clamp(0.6, 2.5) } else { 1.0 };
         self.name = tidy(&self.name);
         self
     }
@@ -162,8 +160,8 @@ mod tests {
 
     #[test]
     fn a_look_is_brought_into_range() {
-        let look = Look { zoom: f32::NAN, name: "a\nb".repeat(90), ..Look::default() }.sanitized();
-        assert_eq!((look.zoom, look.name.len()), (1.0, 64));
+        let look = Look { name: "a\nb".repeat(90), ..Look::default() }.sanitized();
+        assert_eq!(look.name.len(), 64);
         assert!(!look.name.contains('\n'));
     }
 }
