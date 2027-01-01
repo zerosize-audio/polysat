@@ -16,7 +16,7 @@ fn db(peak: f32) -> f32 {
 }
 
 pub fn show(ui: &Ui, cx: &Cx, voice: usize, at: Rect) {
-    const GAP: f32 = 28.0;
+    const GAP: f32 = 48.0;
     let w = (at.width() - 3.0 * GAP) / 4.0;
     let cell = |i: usize| Rect::from_min_size(at.min + vec2(i as f32 * (w + GAP), 0.0), vec2(w, at.height()));
     let t = cx.now;

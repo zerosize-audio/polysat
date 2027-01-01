@@ -136,19 +136,19 @@ const NEXT: Pos2 = pos2(417.0, 30.0);
 const LIST: Pos2 = pos2(305.0, 30.0);
 const UNDO: Pos2 = pos2(1066.0, 30.0);
 const HELP: Pos2 = pos2(1222.0, 30.0);
-const DRIVE_KNOB: Pos2 = pos2(132.0, 662.0);
-const ODD_KNOB: Pos2 = pos2(264.0, 662.0);
-const MID_SIDE: Pos2 = pos2(252.0, 801.0);
-const SIDE: Pos2 = pos2(462.0, 801.0);
-const ORDER_15: Pos2 = pos2(672.0, 801.0);
-const AUTO_LEVEL: Pos2 = pos2(932.0, 801.0);
-const TANH: Pos2 = pos2(265.0, 99.0);
-const BANDS: Pos2 = pos2(345.0, 99.0);
-const RATE_4X: Pos2 = pos2(642.0, 801.0);
-const LOW_KNOB: Pos2 = pos2(290.0, 662.0);
+const DRIVE_KNOB: Pos2 = pos2(120.0, 670.0);
+const ODD_KNOB: Pos2 = pos2(293.0, 670.0);
+const MID_SIDE: Pos2 = pos2(580.0, 98.0);
+const SIDE: Pos2 = pos2(760.0, 98.0);
+const ORDER_15: Pos2 = pos2(960.0, 98.0);
+const AUTO_LEVEL: Pos2 = pos2(1200.0, 98.0);
+const TANH: Pos2 = pos2(215.0, 98.0);
+const BANDS: Pos2 = pos2(292.0, 98.0);
+const RATE_4X: Pos2 = pos2(932.0, 98.0);
+const LOW_KNOB: Pos2 = pos2(328.0, 670.0);
 const SETUP: Pos2 = pos2(1210.0, 925.0);
-const COLOURS_LIGHT: Pos2 = pos2(282.0, 354.0);
-const DEVICE: Pos2 = pos2(254.0, 414.0);
+const COLOURS_LIGHT: Pos2 = pos2(258.0, 544.0);
+const DEVICE: Pos2 = pos2(230.0, 648.0);
 
 #[test]
 fn knobs_are_dragged_typed_and_reset() {

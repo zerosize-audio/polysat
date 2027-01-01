@@ -36,28 +36,28 @@ pub fn harmonics(curve: impl Fn(f64) -> f64, count: usize, peak: f64) -> Vec<f32
     (1..=count).map(|k| (20.0 * (level(k) / first).log10()) as f32).collect()
 }
 
-/// The card's content for the voice in view.
-pub fn show(ui: &Ui, cx: &Cx, voice: usize, at: Rect) {
-    let plot = Rect::from_min_max(at.min + vec2(0.0, 24.0), pos2(at.right(), at.top() + 272.0));
-    let corner = |y: f32, what: &str| {
-        label(ui, pos2(at.right(), y), Align2::RIGHT_CENTER, what, TINY, cx.skin.ink_3());
+/// The curve at the left and its harmonics at the right, for the voice in view.
+pub fn show(ui: &Ui, cx: &Cx, voice: usize, [left, right]: [Rect; 2]) {
+    let corner = |r: Rect, what: &str| {
+        label(ui, r.right_top() + vec2(0.0, 6.0), Align2::RIGHT_CENTER, what, TINY, cx.skin.ink_3());
     };
-    let (title, below) = (at.top() + 6.0, plot.bottom() + 26.0);
-    caption(ui, cx, pos2(at.left(), title), "CURVE");
-    caption(ui, cx, pos2(at.left(), below), "HARMONICS");
-    let bars = Rect::from_min_max(pos2(at.left(), below + 18.0), at.max - vec2(0.0, 18.0));
+    for (r, name) in [(left, "CURVE"), (right, "HARMONICS")] {
+        caption(ui, cx, r.left_top() + vec2(0.0, 6.0), name);
+    }
+    let plot = left.with_min_y(left.top() + 26.0);
+    let bars = Rect::from_min_max(right.min + vec2(0.0, 26.0), right.max - vec2(0.0, 20.0));
     let as_loud = |is_quiet| if is_quiet { "OF A LOUD SINE" } else { "OF A SINE AS LOUD AS THIS" };
 
     let kind = cx.params.kind.value();
     if kind != Kind::Polynomial {
-        corner(title, &format!("TANH, {}x", cx.params.rate.value().oversampling().ratio()));
+        corner(left, &format!("TANH, {}x", cx.params.rate.value().oversampling().ratio()));
         let drives = cx.now.live.drives(voice, kind);
         let reach = cx.now.reach[voice];
         let bands: &[&str] = if kind == Kind::Bands { &["LOW", "MID", "HIGH"] } else { &[""] };
         let wide = plot.width() / bands.len() as f32;
         for (i, name) in bands.iter().enumerate() {
             let r = Rect::from_min_size(plot.min + vec2(wide * i as f32, 0.0), vec2(wide, plot.height()));
-            let r = if bands.len() > 1 { r.shrink2(vec2(5.0, 0.0)) } else { r };
+            let r = if bands.len() > 1 { r.shrink2(vec2(8.0, 0.0)) } else { r };
             let d = drives[i];
             graph(ui, cx, r, |u| (d * u).tanh() / d, 1.0, reach[i]);
             label(ui, r.left_top() + vec2(4.0, 8.0), Align2::LEFT_CENTER, name, TINY, cx.skin.ink_2());
@@ -66,7 +66,7 @@ pub fn show(ui: &Ui, cx: &Cx, voice: usize, at: Rect) {
         let driven = |i: usize| drives[i] * f64::from(reach[i]);
         let most = (0..bands.len()).max_by(|a, b| driven(*a).total_cmp(&driven(*b))).unwrap_or(0);
         let is_quiet = reach[most] < QUIET;
-        corner(below, if bands.len() > 1 && !is_quiet { "OF THE HARDEST BAND" } else { as_loud(is_quiet) });
+        corner(right, if bands.len() > 1 && !is_quiet { "OF THE HARDEST BAND" } else { as_loud(is_quiet) });
         let peak = if is_quiet { REFERENCE } else { reach[most].into() };
         spectrum(ui, cx, bars, &harmonics(|u| (drives[most] * u).tanh(), LAST, peak), is_quiet);
         return;
@@ -81,10 +81,10 @@ pub fn show(ui: &Ui, cx: &Cx, voice: usize, at: Rect) {
     // What the sound reaches, without the shift, as a part of the range.
     let used = (cx.now.reach[voice][0] - bias).clamp(0.0, 1.0 - bias);
     let n = order.n();
-    corner(title, &format!("DEGREE {}, {}x", 2 * n + 1, n + 1));
+    corner(left, &format!("DEGREE {}, {}x", 2 * n + 1, n + 1));
     graph(ui, cx, plot, |u| curve.eval(u), range, used);
     let is_quiet = used < QUIET;
-    corner(below, as_loud(is_quiet));
+    corner(right, as_loud(is_quiet));
     let margin = MARGIN.map.value(cx.params.margin.value());
     let peak = if is_quiet { range * 10_f64.powf(f64::from(-margin) / 20.0) } else { used.into() };
     spectrum(ui, cx, bars, &harmonics(|u| curve.eval(u), 2 * n + 1, peak), is_quiet);
@@ -126,7 +126,7 @@ fn spectrum(ui: &Ui, cx: &Cx, r: Rect, levels: &[f32], is_quiet: bool) {
     let p = ui.painter();
     // The levels are written to the right of the bars.
     let step = (r.width() - 26.0) / levels.len() as f32;
-    let width = (step * 0.5).clamp(3.0, 14.0);
+    let width = (step * 0.5).clamp(3.0, 22.0);
     for db in [-24.0, -48.0, -72.0] {
         let y = egui::remap(db, FLOOR_DB..=0.0, r.y_range().max..=r.y_range().min);
         p.hline(r.x_range(), y, Stroke::new(1.0_f32, tint(cx.skin.ink, 14)));

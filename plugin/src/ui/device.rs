@@ -60,11 +60,11 @@ impl Part {
     /// How far its lines are from the ground's colour to the ink's, or to the accent if it glows.
     pub const fn strength(self, glow: f32) -> f32 {
         match self {
-            Self::Case => 0.46,
-            Self::Inside => 0.34,
-            Self::Control => 0.66,
-            Self::Print => 0.36,
-            Self::Glow => 0.55 + 0.45 * glow,
+            Self::Case => 0.27,
+            Self::Inside => 0.19,
+            Self::Control => 0.25,
+            Self::Print => 0.13,
+            Self::Glow => 0.25 + 0.25 * glow,
         }
     }
 }
@@ -570,8 +570,6 @@ pub struct Shot {
     pub pitch: f32,
     pub distance: f32,
     pub target: V,
-    /// Where on the page that is: 1 is the right or the upper edge.
-    pub at: [f32; 2],
 }
 
 /// Height of the page over the distance to it, twice.
@@ -581,20 +579,15 @@ const FAR: f32 = 60.0;
 
 impl Shot {
     const fn new(yaw: f32, pitch: f32, distance: f32, target: V) -> Self {
-        Self { yaw, pitch, distance, target, at: [0.0; 2] }
+        Self { yaw, pitch, distance, target }
     }
 
-    const fn aside(mut self, at: [f32; 2]) -> Self {
-        self.at = at;
-        self
-    }
-
-    /// From the left and above, over the controls: the front, and the bottles behind it.
-    pub const SOUND: Self = Self::new(-22.0, 40.0, 14.8, [0.0, 0.0, -1.3]).aside([-0.315, 0.38]);
+    /// From the left and above: the front, and the bottles behind it.
+    pub const SOUND: Self = Self::new(-24.0, 34.0, 8.6, [0.0, 0.0, -1.2]);
     /// Over the cards and the bottles.
     pub const XMOD: Self = Self::new(32.0, 40.0, 6.0, [0.0, 0.0, -1.2]);
     /// The back, with its sockets.
-    pub const SETUP: Self = Self::new(160.0, 18.0, 10.2, [0.0, -0.1, -2.0]).aside([0.24, -0.38]);
+    pub const SETUP: Self = Self::new(158.0, 26.0, 8.6, [0.0, 0.0, -1.8]);
 
     /// `k` of the way to `to`.
     #[must_use]
@@ -605,7 +598,6 @@ impl Shot {
             pitch: mix(self.pitch, to.pitch),
             distance: mix(self.distance, to.distance),
             target: std::array::from_fn(|i| mix(self.target[i], to.target[i])),
-            at: std::array::from_fn(|i| mix(self.at[i], to.at[i])),
         }
     }
 
@@ -624,8 +616,8 @@ impl Shot {
         let depth = (FAR + NEAR) / (NEAR - FAR);
         let mut m = [0.0; 16];
         for k in 0..3 {
-            m[4 * k] = right[k] * FOCAL / aspect - back[k] * self.at[0];
-            m[4 * k + 1] = up[k] * FOCAL - back[k] * self.at[1];
+            m[4 * k] = right[k] * FOCAL / aspect;
+            m[4 * k + 1] = up[k] * FOCAL;
             m[4 * k + 2] = back[k] * depth;
             m[4 * k + 3] = -back[k];
         }
@@ -681,13 +673,13 @@ mod tests {
     }
 
     #[test]
-    fn the_target_is_where_the_page_wants_it() {
+    fn the_target_is_in_the_middle_of_the_page() {
         for shot in [Shot::SOUND, Shot::XMOD, Shot::SETUP] {
             let p = sub(shot.target, shot.eye().0);
             let m = shot.matrix(4.0 / 3.0);
             let row = |r: usize| m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r];
-            assert!((row(0) / row(3) - shot.at[0]).abs() < 1e-5);
-            assert!((row(1) / row(3) - shot.at[1]).abs() < 1e-5);
+            assert!((row(0) / row(3)).abs() < 1e-5);
+            assert!((row(1) / row(3)).abs() < 1e-5);
         }
     }
 }

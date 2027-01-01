@@ -4,15 +4,15 @@ use egui::{Align2, Rect, Ui, pos2, vec2};
 use zerosize_ui::{Capsule, Stepper, Type};
 
 use super::State;
-use super::control::{Cx, caption, card, label, options, prose, row, rule, slider};
+use super::control::{Cx, caption, label, options, prose, row, rule, slider};
 use crate::engine::Kind;
 use crate::spec::{MARGIN, SPLIT_HIGH, SPLIT_LOW, WINDOW};
 
-const ROW: f32 = 60.0;
+const ROW: f32 = 104.0;
 /// Width of the names, and where the remarks begin.
 const NAME_W: f32 = 150.0;
-const ABOUT_X: f32 = 460.0;
-const SLIDER_W: f32 = 270.0;
+const ABOUT_X: f32 = 590.0;
+const SLIDER_W: f32 = 380.0;
 
 pub fn show(ui: &mut Ui, cx: &Cx, st: &mut State, at: Rect) {
     let p = cx.params;
@@ -51,10 +51,7 @@ pub fn show(ui: &mut Ui, cx: &Cx, st: &mut State, at: Rect) {
         ("DEVICE", "The unit behind the pages."),
     ];
     let rows: Vec<_> = own.iter().map(|(about, _, spec)| (spec.name, *about)).chain(common).collect();
-    // The device has the lower part of the page.
-    let sheet = Rect::from_min_size(at.min, vec2(at.width(), ROW * rows.len() as f32 + 16.0));
-    card(ui, cx, sheet);
-    let sheet = sheet.shrink2(vec2(24.0, 8.0));
+    let sheet = at;
     let line = |i: usize| {
         let y = sheet.top() + ROW * i as f32;
         Rect::from_min_size(pos2(sheet.left(), y), vec2(sheet.width(), ROW))
