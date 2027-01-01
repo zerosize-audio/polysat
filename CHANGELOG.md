@@ -6,8 +6,11 @@ the API.
 ## Unreleased
 
 - Plugin: the header and the tab bar lie on bands of a slightly different colour, with one line at each.
-- Plugin: a project remembers the size of a window that was resized by its own edge, and no longer one
-  that the host refused.
+- Plugin: no window opens at a size that the host refused.
+
+## 0.1.2
+
+- Plugin: every Polysat opens at the window size you chose last, in any project. Dragging the edge of the window counts too.
 
 ## 0.1.1
 

@@ -70,12 +70,12 @@ pub fn show(ui: &mut Ui, cx: &Cx, st: &mut State, at: Rect) {
     let value = format!("{ms:.1} ms");
     label(ui, body(n).left_center(), Align2::LEFT_CENTER, &value, Type::VALUE_SM, cx.skin.ink);
     row(ui, body(n + 1), 0.0, |ui| {
-        let mut percent = (cx.look.zoom * 100.0).round() as i32;
+        let mut percent = (st.zoom * 100.0).round() as i32;
         let text = |v: i32| format!("{v} %");
         let stepper =
             Stepper::new(&mut percent, 60..=250).step(10).default(100).format(&text).style(Type::VALUE_SM);
         if ui.add(stepper).changed() {
-            shared.edit(|l| l.zoom = percent as f32 / 100.0);
+            st.zoom = percent as f32 / 100.0;
         }
     });
     row(ui, body(n + 2), 0.0, |ui| {

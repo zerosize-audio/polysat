@@ -56,8 +56,6 @@ pub const DESIGN: (u32, u32) = (1280, 960);
 pub static FRAMES: AtomicU32 = AtomicU32::new(0);
 
 const FRAME: Duration = Duration::from_millis(16);
-/// The bands of the header and the tabs: this much of the ink over the ground.
-const BAND: f32 = 0.045;
 /// How long a message stays.
 const NOTE_SECONDS: f64 = 2.5;
 /// The leveller's reduction at the end of the device's meter.
@@ -90,6 +88,8 @@ struct State {
     history: History,
     job: Option<Job>,
     note: Option<(String, f64)>,
+    /// The size of the window, which SETUP changes. 1 is that of the design.
+    zoom: f32,
 }
 
 impl State {
@@ -107,7 +107,7 @@ pub struct View {
 impl View {
     #[must_use]
     pub fn new(params: Arc<PolysatParams>) -> Self {
-        Self { params, state: State::default() }
+        Self { params, state: State { zoom: 1.0, ..State::default() } }
     }
 
     /// Open the page at `tab`, an index of [`TABS`].
@@ -156,10 +156,6 @@ impl View {
         let at = |x: f32, y: f32, w: f32, h: f32| Rect::from_min_size(screen.min + vec2(x, y), vec2(w, h));
         let top = at(0.0, 0.0, 1280.0, metrics::HEADER_H);
         let bar = at(0.0, 960.0 - metrics::TABBAR_H, 1280.0, metrics::TABBAR_H);
-        for band in [top, bar] {
-            ui.painter().rect_filled(band, 0.0, cx.skin.mix(BAND));
-        }
-        control::rule(ui, &cx, top.x_range(), top.bottom() - 0.5);
         header(&mut child(ui, top), &cx, st);
         let page = at(40.0, 76.0, 1200.0, 762.0);
         match st.tab {
@@ -264,7 +260,7 @@ pub struct App {
     device: Device,
     gui: Option<GuiContext>,
     repaint: RepaintNotifier,
-    /// The first frame of a window asks for the size of the project.
+    /// The first frame of a window asks for the size that the user chose last.
     opening: bool,
     size: Size,
 }
@@ -293,14 +289,13 @@ impl NiceEguiApp for App {
         let logical = real.logical;
         let size = (logical.width.round() as u32, logical.height.round() as u32);
         window::apply_zoom(ui.ctx(), size, DESIGN);
-        if let Some(zoom) = self.size.follow(now, size, real.scale_factor) {
-            shared.edit(|l| l.zoom = zoom);
-        }
+        self.size.follow(now, size, real.scale_factor);
         let look = shared.look();
-        let wanted = window::scaled_size(DESIGN, look.zoom);
+        let wanted = self.size.wanted();
         if std::mem::take(&mut self.opening) && size != wanted {
             window::request_size(ui.ctx(), wanted);
         }
+        self.view.state.zoom = self.size.zoom();
         // Not through egui: on macOS a request made while a frame is drawn is lost when the frame ends,
         // and egui makes no second one. This one waits for the window's timer.
         self.repaint.request_repaint();
@@ -317,23 +312,17 @@ impl NiceEguiApp for App {
                 self.size.asked(now);
             }
             if let Some(scale) = grip.settled {
-                shared.edit(|l| l.zoom = scale);
                 self.size.choose(now, scale);
-            } else {
+            } else if self.view.state.zoom != self.size.zoom() {
                 // SETUP changed it.
-                let zoom = shared.look().zoom;
-                if zoom != look.zoom {
-                    window::request_size(ui.ctx(), window::scaled_size(DESIGN, zoom));
-                    self.size.choose(now, zoom);
-                }
+                self.size.choose(now, self.view.state.zoom);
+                window::request_size(ui.ctx(), self.size.wanted());
             }
         });
     }
 
     fn editor_closed(&mut self) {
-        if let Some(zoom) = self.size.close() {
-            self.view.params.shared.edit(|l| l.zoom = zoom);
-        }
+        self.size.close();
         // A dialog belongs to the window.
         self.gui = None;
         self.view.state.job = None;
@@ -344,7 +333,8 @@ impl NiceEguiApp for App {
 /// The editor of a plugin with `params`.
 #[must_use]
 pub fn editor(params: Arc<PolysatParams>) -> Option<EguiEditor<App>> {
-    let (w, h) = window::scaled_size(DESIGN, params.shared.look().zoom);
+    let size = Size::load();
+    let (w, h) = size.wanted();
     let hint = ResizeHint {
         preserve_aspect_ratio: true,
         aspect_ratio_width: DESIGN.0,
@@ -360,13 +350,6 @@ pub fn editor(params: Arc<PolysatParams>) -> Option<EguiEditor<App>> {
         EguiEditorState::from_size(PhysicalSize::new(w, h), 1.0),
         repaint.clone(),
         settings,
-        App {
-            view: View::new(params),
-            device: Device::default(),
-            gui: None,
-            repaint,
-            opening: true,
-            size: Size::default(),
-        },
+        App { view: View::new(params), device: Device::default(), gui: None, repaint, opening: true, size },
     )
 }

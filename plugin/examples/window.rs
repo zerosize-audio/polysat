@@ -1,7 +1,8 @@
 //! Open the plugin's real editor in a window of its own, with a sound running through it.
 //!
 //! `cargo run --example window -- [seconds]`, Linux with X11 and macOS only. With `check` for the
-//! seconds it moves the pointer over a button and away, and fails if the editor then stops drawing.
+//! seconds it moves the pointer over a button and away, and fails if the editor then stops drawing, or if
+//! the next instance does not open at the size that the host gave this one.
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "support/clap.rs"]
@@ -205,6 +206,87 @@ mod desk {
     }
 }
 
+#[cfg(target_os = "linux")]
+const API: &std::ffi::CStr = clap_sys::ext::gui::CLAP_WINDOW_API_X11;
+#[cfg(target_os = "macos")]
+const API: &std::ffi::CStr = clap_sys::ext::gui::CLAP_WINDOW_API_COCOA;
+
+/// Use another folder for data than the user's, where the size of their window is. Call it before
+/// there are threads.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn leave_the_user_alone() {
+    let home = std::env::temp_dir().join(format!("window check {}", std::process::id()));
+    let name = if cfg!(target_os = "macos") { "HOME" } else { "XDG_DATA_HOME" };
+    // SAFETY: there are no other threads yet.
+    unsafe { std::env::set_var(name, home) };
+}
+
+/// The seconds in which the check counts frames. The pointer is at rest by then.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+const COUNTED: std::ops::Range<usize> = 3..6;
+
+/// Fail if the editor drew too little. `marks` has the frames that there were at the start of each second.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn still_draws(marks: &[u32]) -> Outcome {
+    let counts: Vec<u32> = marks.windows(2).map(|m| m[1] - m[0]).collect();
+    println!("frames in each second: {counts:?}, with the pointer at rest from {}", COUNTED.start);
+    // Slow machines without a graphics card draw few, but must not stop.
+    if counts[COUNTED].iter().any(|&n| n < 4) {
+        return Err("the editor stopped drawing".into());
+    }
+    Ok(())
+}
+
+/// Resize the editor of `p` as a host does when the user drags the edge of the window.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn drag_edge(
+    window: &desk::Window,
+    p: &clap::Instance,
+    gui: &clap_sys::ext::gui::clap_plugin_gui,
+    size: (u32, u32),
+) -> Outcome {
+    window.resize(size)?;
+    // SAFETY: the editor of `p` is open, and this is the thread that made it.
+    unsafe { gui.set_size.expect("set_size")(p.0, size.0, size.1) };
+    for _ in 0..200 {
+        window.run(std::time::Duration::from_millis(10));
+        p.idle();
+    }
+    Ok(())
+}
+
+/// The size at which the editor of a new instance opens, and stays.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn next_size(id: &std::ffi::CStr) -> Outcome<(u32, u32)> {
+    use std::sync::atomic::Ordering;
+
+    use clap_sys::ext::gui::{CLAP_EXT_GUI, clap_plugin_gui};
+
+    let next = clap::Instance::new(id, 48_000.0);
+    let gui: &clap_plugin_gui = next.extension(CLAP_EXT_GUI).ok_or("no editor")?;
+    let (mut w, mut h) = (0, 0);
+    clap::RESIZE.store(0, Ordering::Release);
+    // SAFETY: called in the order CLAP asks for, on the thread that made the plugin. The window
+    // outlives the editor.
+    unsafe {
+        assert!(gui.create.expect("create")(next.0, API.as_ptr(), false));
+        assert!(gui.get_size.expect("get_size")(next.0, &raw mut w, &raw mut h));
+        let window = <desk::Window as Desk>::open((w, h))?;
+        let parent = window.handle();
+        assert!(gui.set_parent.expect("set_parent")(next.0, &raw const parent));
+        gui.show.expect("show")(next.0);
+        for _ in 0..100 {
+            window.run(std::time::Duration::from_millis(10));
+            next.idle();
+        }
+        gui.destroy.expect("destroy")(next.0);
+    }
+    if clap::RESIZE.load(Ordering::Acquire) != 0 {
+        return Err("the next editor asked for another size than it opened at".into());
+    }
+    Ok((w, h))
+}
+
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn main() -> Outcome {
     use std::sync::atomic::Ordering;
@@ -215,9 +297,11 @@ fn main() -> Outcome {
     use desk::Window;
     use polysat_plugin::ui::FRAMES;
 
-    /// The check: when the pointer goes where, and the seconds in which frames are counted.
+    /// The check: when the pointer goes where.
     const MOVES: [(f64, (f64, f64)); 2] = [(1.0, (0.955, 0.03)), (1.5, (0.5, 0.885))];
-    const COUNTED: std::ops::Range<usize> = 3..6;
+    /// The size that the host then gives the window.
+    const OTHER: (u32, u32) = (960, 720);
+    const ID: &std::ffi::CStr = c"com.zerosize-audio.polysat";
 
     let word = std::env::args().nth(1);
     let is_check = word.as_deref() == Some("check");
@@ -227,21 +311,17 @@ fn main() -> Outcome {
         _ => 60.0,
     };
     if is_check {
+        leave_the_user_alone();
         clap::alone();
         Window::without_graphics_card();
     }
-    let p = Instance::new(c"com.zerosize-audio.polysat", 48_000.0);
+    let p = Instance::new(ID, 48_000.0);
     let gui: &clap_plugin_gui = p.extension(CLAP_EXT_GUI).ok_or("no editor")?;
 
     let (mut w, mut h) = (0, 0);
-    let api = if cfg!(target_os = "macos") {
-        clap_sys::ext::gui::CLAP_WINDOW_API_COCOA
-    } else {
-        clap_sys::ext::gui::CLAP_WINDOW_API_X11
-    };
     // SAFETY: called in the order CLAP asks for, on the thread that made the plugin.
     unsafe {
-        assert!(gui.create.expect("create")(p.0, api.as_ptr(), false));
+        assert!(gui.create.expect("create")(p.0, API.as_ptr(), false));
         assert!(gui.get_size.expect("get_size")(p.0, &raw mut w, &raw mut h));
     }
     println!("the editor asks for {w}x{h}");
@@ -298,15 +378,18 @@ fn main() -> Outcome {
         }
     }
     let frames = FRAMES.load(Ordering::Relaxed);
+    if is_check {
+        drag_edge(&window, &p, gui, OTHER)?;
+    }
     // SAFETY: the editor was made above.
     unsafe { gui.destroy.expect("destroy")(p.0) };
     println!("closed after {frames} frames");
     if is_check {
-        let counts: Vec<u32> = marks.windows(2).map(|m| m[1] - m[0]).collect();
-        println!("frames in each second: {counts:?}, with the pointer at rest from {}", COUNTED.start);
-        // Slow machines without a graphics card draw few, but must not stop.
-        if counts[COUNTED].iter().any(|&n| n < 4) {
-            return Err("the editor stopped drawing".into());
+        still_draws(&marks)?;
+        let (w, h) = next_size(ID)?;
+        println!("the next instance asks for {w}x{h}");
+        if (w, h) != OTHER {
+            return Err("the size of the window was not kept".into());
         }
     }
     Ok(())
