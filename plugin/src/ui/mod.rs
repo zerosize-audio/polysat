@@ -10,11 +10,12 @@ mod files;
 mod history;
 mod meters;
 mod setup;
+mod size;
 mod sound;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use egui::{Align2, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
 use nice_plug::context::gui::GuiContext;
@@ -35,6 +36,7 @@ use control::{Cx, TINY, card, prose};
 use device::{Pose, Shot};
 use files::{Done, Job};
 use history::History;
+use size::Size;
 
 /// Charcoal, easy on the eyes for a long session, with cards darker than the ground, and red only for
 /// what moves.
@@ -264,6 +266,7 @@ pub struct App {
     repaint: RepaintNotifier,
     /// The first frame of a window asks for the size of the project.
     opening: bool,
+    size: Size,
 }
 
 impl NiceEguiApp for App {
@@ -277,6 +280,7 @@ impl NiceEguiApp for App {
         self.device.reset();
         self.gui = Some(gui);
         self.opening = true;
+        self.size.open(Instant::now());
         Ok(())
     }
 
@@ -284,9 +288,14 @@ impl NiceEguiApp for App {
         let Some(gui) = &self.gui else { return };
         FRAMES.fetch_add(1, Ordering::Relaxed);
         let shared = self.view.params.shared.clone();
-        let logical = frame.baseview_window().size().logical;
+        let now = Instant::now();
+        let real = frame.baseview_window().size();
+        let logical = real.logical;
         let size = (logical.width.round() as u32, logical.height.round() as u32);
         window::apply_zoom(ui.ctx(), size, DESIGN);
+        if let Some(zoom) = self.size.follow(now, size, real.scale_factor) {
+            shared.edit(|l| l.zoom = zoom);
+        }
         let look = shared.look();
         let wanted = window::scaled_size(DESIGN, look.zoom);
         if std::mem::take(&mut self.opening) && size != wanted {
@@ -305,20 +314,26 @@ impl NiceEguiApp for App {
             let grip = window::resize_grip(ui, size, DESIGN, 1.0);
             if let Some(size) = grip.request {
                 window::request_size(ui.ctx(), size);
+                self.size.asked(now);
             }
             if let Some(scale) = grip.settled {
                 shared.edit(|l| l.zoom = scale);
+                self.size.choose(now, scale);
             } else {
                 // SETUP changed it.
                 let zoom = shared.look().zoom;
                 if zoom != look.zoom {
                     window::request_size(ui.ctx(), window::scaled_size(DESIGN, zoom));
+                    self.size.choose(now, zoom);
                 }
             }
         });
     }
 
     fn editor_closed(&mut self) {
+        if let Some(zoom) = self.size.close() {
+            self.view.params.shared.edit(|l| l.zoom = zoom);
+        }
         // A dialog belongs to the window.
         self.gui = None;
         self.view.state.job = None;
@@ -345,6 +360,13 @@ pub fn editor(params: Arc<PolysatParams>) -> Option<EguiEditor<App>> {
         EguiEditorState::from_size(PhysicalSize::new(w, h), 1.0),
         repaint.clone(),
         settings,
-        App { view: View::new(params), device: Device::default(), gui: None, repaint, opening: true },
+        App {
+            view: View::new(params),
+            device: Device::default(),
+            gui: None,
+            repaint,
+            opening: true,
+            size: Size::default(),
+        },
     )
 }

@@ -3,6 +3,12 @@
 This project follows [semantic versioning](https://semver.org). Before 1.0, a new minor version may break
 the API.
 
+## Unreleased
+
+- Plugin: the header and the tab bar lie on bands of a slightly different colour, with one line at each.
+- Plugin: a project remembers the size of a window that was resized by its own edge, and no longer one
+  that the host refused.
+
 ## 0.1.1
 
 - Plugin: on macOS the editor no longer stops moving until the pointer does.
