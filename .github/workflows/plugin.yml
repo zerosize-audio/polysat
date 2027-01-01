@@ -86,6 +86,17 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked --no-fail-fast
 
+      # For one run: does the check see the fault in the code of 0.1.0?
+      - name: Try the check on the old code
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          sed -i.bak 's/self.repaint.request_repaint();/ui.ctx().request_repaint_after(FRAME);/' src/ui/mod.rs
+          git diff --stat
+          cargo run --locked --example window -- check || echo "OLD CODE FAILED"
+          mv src/ui/mod.rs.bak src/ui/mod.rs && touch src/ui/mod.rs
+
       - name: Check that the editor keeps drawing
         if: runner.os == 'macOS'
         timeout-minutes: 10

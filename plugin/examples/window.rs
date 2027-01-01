@@ -20,6 +20,8 @@ trait Desk: Sized {
     fn point(&self, x: f64, y: f64) -> Outcome;
     /// Let the system work for this long.
     fn run(&self, time: std::time::Duration);
+    /// Allow for a computer without a graphics card, such as those that run the checks.
+    fn without_graphics_card() {}
 }
 
 #[cfg(target_os = "linux")]
@@ -79,11 +81,13 @@ mod desk {
 
 #[cfg(target_os = "macos")]
 mod desk {
+    use std::sync::OnceLock;
     use std::time::Duration;
 
     use clap_sys::ext::gui::{CLAP_WINDOW_API_COCOA, clap_window, clap_window_handle};
     use objc2::rc::Retained;
-    use objc2::{MainThreadMarker, MainThreadOnly};
+    use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
+    use objc2::{MainThreadMarker, MainThreadOnly, sel};
     use objc2_app_kit::{
         NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSEvent, NSEventMask,
         NSEventModifierFlags, NSEventType, NSWindow, NSWindowStyleMask,
@@ -91,6 +95,29 @@ mod desk {
     use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSPoint, NSRect, NSSize, ns_string};
 
     use super::{Desk, Outcome};
+
+    type InitFormat = unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *const u32) -> *mut AnyObject;
+    static INIT_FORMAT: OnceLock<InitFormat> = OnceLock::new();
+
+    /// `-[NSOpenGLPixelFormat initWithAttributes:]`, without the demand for a graphics card.
+    unsafe extern "C-unwind" fn init_format(
+        this: *mut AnyObject,
+        name: Sel,
+        wanted: *const u32,
+    ) -> *mut AnyObject {
+        const ACCELERATED: u32 = 73;
+        let mut list = Vec::new();
+        // SAFETY: the list ends with a zero, and the original has the same signature.
+        unsafe {
+            let mut at = wanted;
+            while *at != 0 {
+                list.extend((*at != ACCELERATED).then_some(*at));
+                at = at.add(1);
+            }
+            list.push(0);
+            INIT_FORMAT.get().expect("the original")(this, name, list.as_ptr())
+        }
+    }
 
     pub struct Window {
         app: Retained<NSApplication>,
@@ -119,6 +146,16 @@ mod desk {
             window.setTitle(ns_string!("Polysat"));
             window.makeKeyAndOrderFront(None);
             Ok(Self { app, window })
+        }
+
+        fn without_graphics_card() {
+            let format = AnyClass::get(c"NSOpenGLPixelFormat").expect("AppKit has it");
+            let init = format.instance_method(sel!(initWithAttributes:)).expect("and its init");
+            // SAFETY: both have the signature of `initWithAttributes:`. No window is open yet.
+            unsafe {
+                INIT_FORMAT.get_or_init(|| std::mem::transmute::<Imp, InitFormat>(init.implementation()));
+                init.set_implementation(std::mem::transmute::<InitFormat, Imp>(init_format));
+            }
         }
 
         fn handle(&self) -> clap_window {
@@ -191,6 +228,7 @@ fn main() -> Outcome {
     };
     if is_check {
         clap::alone();
+        Window::without_graphics_card();
     }
     let p = Instance::new(c"com.zerosize-audio.polysat", 48_000.0);
     let gui: &clap_plugin_gui = p.extension(CLAP_EXT_GUI).ok_or("no editor")?;
