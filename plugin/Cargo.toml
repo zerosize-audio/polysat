@@ -96,5 +96,5 @@ opt-level = 2
 [patch.crates-io]
 egui-baseview = { path = "vendor/egui-baseview" }
 # baseview from the UI kit: a close on Linux always waits for the window's thread, and on macOS no hidden
-# window is left for a file dialog to open on.
+# window is left for a file dialog to open on, and the editor opens before macOS 14 too.
 baseview = { git = "https://github.com/zerosize-audio/ui", branch = "main" }
