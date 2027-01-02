@@ -95,5 +95,6 @@ opt-level = 2
 # ends it with a panic. See vendor/egui-baseview/README.md.
 [patch.crates-io]
 egui-baseview = { path = "vendor/egui-baseview" }
-# baseview with a close on Linux that always waits for the window's thread, from the UI kit.
+# baseview from the UI kit: a close on Linux always waits for the window's thread, and on macOS no hidden
+# window is left for a file dialog to open on.
 baseview = { git = "https://github.com/zerosize-audio/ui", branch = "main" }
