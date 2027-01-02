@@ -341,7 +341,7 @@ impl<const C: usize> Core<C> {
         let to = [target[0], target[1], target[2]];
         let from = [drive, bias, odd];
         if !same(&from, &to) {
-            let factor = level::change(order, [from, to], self.follower.peak(), self.scale);
+            let factor = self.follower.change(order, [from, to], self.scale);
             self.follower.expect(factor, self.knobs.len);
         }
         self.knobs.send(target);

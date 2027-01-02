@@ -6,13 +6,20 @@ use crate::curve::Order;
 
 /// How long the powers before and behind the curve are averaged, in seconds.
 const MEMORY_S: f64 = 3.0;
-/// The level now, for predicting what a change of the settings does, in seconds.
-const RECENT_S: f64 = 0.05;
-/// Peak power over mean power of the signal that a prediction is made for: 7.2 dB, which is
-/// what synthesizer notes have over 80 ms. A sine has 3 dB.
-const CREST: f64 = 5.2;
-/// A mean power that is too small to be worth matching: about -73 dB of full scale. Below it the
-/// make-up gain rests at 1, so silence is not turned up.
+/// What one level is measured over, for predicting what a change of the settings does, in seconds.
+const RECENT_S: f64 = 0.01;
+/// How often that level is noted, in seconds.
+const NOTE_S: f64 = 0.001;
+/// The levels that are told apart: `STEP` octaves of power (6 dB) from one to the next, from a mean
+/// power of `2^LOWEST`, which is -72 dB, up to +18 dB.
+const LEVELS: usize = 16;
+const LOWEST: f64 = -24.0;
+const STEP: f64 = 2.0;
+/// Peak power over mean power of the signal that a prediction is made for, over [`RECENT_S`]: 6 dB.
+/// A sine has 3 dB.
+const CREST: f64 = 4.0;
+/// A mean power before the curve that is too small to be worth matching: about -73 dB of full scale.
+/// Below it the make-up gain rests at 1, so silence is not turned up.
 const FLOOR: f64 = 5e-8;
 
 /// The mean of `x^i` for amplitudes with the density `(1 - x^2)^((crest - 3) / 2)`. It is zero for
@@ -83,6 +90,14 @@ pub(crate) struct Follower {
     before: f64,
     behind: f64,
     recent: f64,
+    /// The energy before the curve, by the level that the sound had when it came. Drums are no one
+    /// level: their hits are pressed where their tails are not, and between them is nothing.
+    levels: [f64; LEVELS],
+    /// The energy since the level was last noted, and how many samples are left to the next time.
+    gathered: f64,
+    until_note: usize,
+    note_len: usize,
+    keep: f64,
     memory: f64,
     recent_rate: f64,
     /// A change of the settings on its way into `behind`: a factor per sample, and for how long.
@@ -93,10 +108,16 @@ pub(crate) struct Follower {
 impl Follower {
     pub(crate) fn new(rate: f64) -> Self {
         let coefficient = |seconds: f64| 1.0 - (-1.0 / (seconds * rate)).exp();
+        let note_len = ((NOTE_S * rate) as usize).max(1);
         Self {
             before: 0.0,
             behind: 0.0,
             recent: 0.0,
+            levels: [0.0; LEVELS],
+            gathered: 0.0,
+            until_note: note_len,
+            note_len,
+            keep: (-(note_len as f64) / (MEMORY_S * rate)).exp(),
             memory: coefficient(MEMORY_S),
             recent_rate: coefficient(RECENT_S),
             drift: 1.0,
@@ -106,7 +127,17 @@ impl Follower {
 
     /// Forgets everything, as after `new`.
     pub(crate) fn clear(&mut self) {
-        *self = Self { before: 0.0, behind: 0.0, recent: 0.0, drift: 1.0, drift_left: 0, ..*self };
+        *self = Self {
+            before: 0.0,
+            behind: 0.0,
+            recent: 0.0,
+            levels: [0.0; LEVELS],
+            gathered: 0.0,
+            until_note: self.note_len,
+            drift: 1.0,
+            drift_left: 0,
+            ..*self
+        };
     }
 
     /// The settings are where they were going, so what was expected of them has happened. The
@@ -118,9 +149,41 @@ impl Follower {
         (self.drift, self.drift_left) = (1.0, 0);
     }
 
-    /// The peak that the signal has now, by the crest of a typical one.
-    pub(crate) fn peak(&self) -> f64 {
-        (self.recent * CREST).sqrt()
+    /// Files the energy since the last time under the level that the sound has now, split between
+    /// the two nearest of the levels.
+    fn note(&mut self) {
+        let energy = std::mem::take(&mut self.gathered);
+        self.until_note = self.note_len;
+        for level in &mut self.levels {
+            *level *= self.keep;
+            if *level < crate::TINY {
+                *level = 0.0;
+            }
+        }
+        if self.recent > 0.0 {
+            let at = ((self.recent.log2() - LOWEST) / STEP).clamp(0.0, (LEVELS - 1) as f64);
+            let below = (at as usize).min(LEVELS - 2);
+            let part = at - below as f64;
+            self.levels[below] += energy * (1.0 - part);
+            self.levels[below + 1] += energy * part;
+        }
+    }
+
+    /// The factor that a change of the settings puts on the power behind the curve, for the sound of
+    /// the last seconds. Settings are the drive, the bias and `odd`.
+    pub(crate) fn change(&self, order: Order, [from, to]: [[f64; 3]; 2], scale: f64) -> f64 {
+        let all: f64 = self.levels.iter().sum();
+        let behind = |[drive, bias, odd]: [f64; 3]| -> f64 {
+            let heard = self.levels.iter().enumerate().filter(|(_, energy)| **energy > 1e-6 * all);
+            heard
+                .map(|(i, energy)| {
+                    let peak = (CREST * (LOWEST + STEP * i as f64).exp2()).sqrt();
+                    energy * power_ratio(order, [odd, bias, drive], peak, CREST, scale)
+                })
+                .sum()
+        };
+        let now = behind(from);
+        if now > 0.0 { behind(to) / now } else { 1.0 }
     }
 
     /// The settings change over the next `len` samples, and with them the power behind the curve
@@ -144,6 +207,11 @@ impl Follower {
         self.before += self.memory * (before - self.before);
         self.behind += self.memory * (behind - self.behind);
         self.recent += self.recent_rate * (before - self.recent);
+        self.gathered += before;
+        self.until_note -= 1;
+        if self.until_note == 0 {
+            self.note();
+        }
         for power in [&mut self.before, &mut self.behind, &mut self.recent] {
             if *power < crate::TINY {
                 *power = 0.0;
@@ -152,19 +220,12 @@ impl Follower {
         self.gain()
     }
 
+    /// Whether there is a sound is asked before the curve alone. Behind it, a high drive that was
+    /// taken off again leaves little of any sound.
     pub(crate) fn gain(&self) -> f64 {
-        ((self.before + FLOOR) / (self.behind + FLOOR)).sqrt()
+        const REST: f64 = FLOOR * FLOOR;
+        ((self.before * self.before + REST) / (self.before * self.behind + REST)).sqrt()
     }
-}
-
-/// The factor that a change of the settings puts on the power behind the curve, for a signal of
-/// this peak. Settings are the drive, the bias and `odd`.
-pub(crate) fn change(order: Order, [from, to]: [[f64; 3]; 2], peak: f64, scale: f64) -> f64 {
-    if peak < 1e-9 {
-        return 1.0;
-    }
-    let ratio = |[drive, bias, odd]: [f64; 3]| power_ratio(order, [odd, bias, drive], peak, CREST, scale);
-    ratio(to) / ratio(from)
 }
 
 #[cfg(test)]

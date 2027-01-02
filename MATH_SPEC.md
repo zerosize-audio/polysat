@@ -208,14 +208,20 @@ with a time constant of 3 s,
 
 $$P_x \leftarrow P_x + \kappa\,(x_h^2 - P_x), \qquad P_s \leftarrow P_s + \kappa\,(s^2 - P_s),$$
 
-and the make-up gain is $m = \sqrt{(P_x + \varepsilon)/(P_s + \varepsilon)}$. Both averages start from
-zero, so their quotient is the quotient of the energies so far and needs no time to settle.
-$\varepsilon = 5 \cdot 10^{-8}$, a level of −73 dB of full scale: below it $m$ rests at 1, and silence is
-not turned up.
+and the make-up gain is
+
+$$m = \sqrt{\frac{P_x^2 + \varepsilon^2}{P_x P_s + \varepsilon^2}}.$$
+
+Both averages start from zero, so their quotient is the quotient of the energies so far and needs no time
+to settle. $\varepsilon = 5 \cdot 10^{-8}$, a level of −73 dB of full scale: where $P_x$ is far above it
+$m = \sqrt{P_x/P_s}$, and below it $m$ goes to 1, so silence is not turned up. Only the sound before the
+curve is held against $\varepsilon$. At 60 dB of drive a full-scale sound leaves a $P_s$ near $10^{-8}$,
+and $\sqrt{(P_x + \varepsilon)/(P_s + \varepsilon)}$, which earlier versions had, fell 4.5 to 7.6 dB
+short of it on drums.
 
 **The prediction.** After a change of the drive, `odd` or `even`, $P_s$ still remembers the old settings.
 So $P_s$ is multiplied by the factor that the change is expected to put on it, over the time that the
-settings take to arrive. The factor is a quotient of two values of a closed form. For the drive $d$
+settings take to arrive. It comes from a closed form for the power behind the curve. For the drive $d$
 and a peak $A$, let $\lambda = dA/\theta$ and $a = \theta\,\min\big(1,\ \lambda\,(1 + c\,\mu_8\lambda^8)^{-1/8}\big)$,
 which is what the leveller of section 4 lets through of a steady signal. Write the curve as a polynomial of the
 normalised signal $w = u/a$, $S(aw) = \sum_j c_j w^j$. Then
@@ -226,13 +232,25 @@ $$\frac{P_s}{P_x} = \frac{\nu}{(dA)^2}\Big(\sum_{i,j} c_i c_j\,\mu_{i+j} - \big(
 $\mu_i$ are the moments of an amplitude on $[-1, 1]$ with the density $\propto (1-w^2)^{(\nu-3)/2}$, whose
 peak power is $\nu$ times its mean power. A sine is $\nu = 2$, for which the form is exact; the test
 `the_formula_is_the_average_over_a_sine` holds it within 0.001 dB of a direct average. The shipped value is
-$\nu = 5.2$, or 7.2 dB, and $A$ comes from the power of the last 50 ms. The square of the mean is what the
-high-pass of section 2 takes out.
+$\nu = 4$, or 6 dB. The square of the mean is what the high-pass of section 2 takes out.
+
+One $A$ does not describe drums: the hits are pressed where their tails are not, and a knob is often turned
+between two hits. So the follower keeps the energy before the curve of the last 3 s in 16 levels, 6 dB
+apart. Every millisecond what came is filed under the level of the last 10 ms, split between the two
+nearest levels. With $E_k$ the energy in the level whose peak is $A_k$, and $r(d, A)$ the quotient above,
+the factor is
+
+$$\frac{\sum_k E_k\, r(d_{\text{new}}, A_k)}{\sum_k E_k\, r(d_{\text{old}}, A_k)}.$$
 
 The test `auto_level_keeps_the_level` holds the change of level within 1 dB on decaying notes at
 three levels and 6 to 36 dB of drive, at every order, and `auto_level_meets_a_new_drive_at_once`
-within 2.5 dB from 50 ms after a jump of the drive. It has not been measured on recorded sounds
-with the leveller.
+within 2.5 dB from 50 ms after a jump of the drive. `auto_level_keeps_the_level_of_drums_at_any_drive`
+holds it within 1 dB on short hits at 24 to 60 dB, and
+`auto_level_follows_a_drive_that_is_turned_during_drums` within 2.5 dB in every second while the drive is
+turned by 24 or 42 dB. On six drum recordings and patterns at −20 dB, at order 7, with the drive turned over
+2.5 s from 18 to 42, 36 to 60, 60 to 18 and 36 to 6 dB, the largest change of level was 1.4 dB in the first
+1.5 s after the turn and 0.7 dB from 5.5 s after it. It was 7.9 and 7.0 dB with the earlier $m$ and one $A$
+from the last 50 ms.
 
 What is left is the compression itself: the follower matches energy over seconds, so a quiet tail is
 louder than it was and an attack softer.

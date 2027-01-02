@@ -476,6 +476,62 @@ fn auto_level_keeps_the_level() {
     }
 }
 
+/// Short hits with next to nothing between them: a kick, and a snare on every other beat.
+fn drums(level: f64, seconds: usize) -> Vec<f64> {
+    let mut next = noise(5);
+    (0..seconds * RATE as usize)
+        .map(|n| {
+            let beat = n as f64 / RATE * 2.0;
+            let t = beat.fract() / 2.0;
+            let kick = (-18.0 * t).exp() * (TAU * (50.0 * t + 3.0 * (1.0 - (-40.0 * t).exp()))).sin();
+            let snare = if beat as usize % 2 == 1 { 0.5 * (-30.0 * t).exp() * next() } else { 0.0 };
+            level * (kick + snare)
+        })
+        .collect()
+}
+
+#[test]
+fn auto_level_keeps_the_level_of_drums_at_any_drive() {
+    for order in ORDERS {
+        for level in [0.1, 0.5] {
+            for (drive_db, even) in [(24.0, 0.0), (48.0, 0.0), (60.0, 0.0), (60.0, 0.37)] {
+                let x = drums(level, 4);
+                let p = Params { drive_db, even, auto_level: true, ..Params::default() };
+                let mut sat = Saturator::new(config(order), p);
+                let y: Vec<f64> = x.iter().map(|&v| sat.process(v)).collect();
+                let start = 2 * RATE as usize;
+                let change = rms_db(&y[start..]) - rms_db(&x[start..]);
+                assert!(change.abs() < 1.0, "{order:?}, {level}, {drive_db} dB: {change:+.2} dB");
+            }
+        }
+    }
+}
+
+/// A hand turns the knob while drums play. What is between two hits must not count as the sound.
+#[test]
+fn auto_level_follows_a_drive_that_is_turned_during_drums() {
+    const STEP: usize = 512;
+    for order in ORDERS {
+        for (from, to) in [(18.0, 42.0), (36.0, 60.0), (60.0, 18.0)] {
+            let p = Params { drive_db: from, even: 0.2, auto_level: true, ..Params::default() };
+            let mut sat = Saturator::new(config(order), p);
+            let x = drums(0.5, 10);
+            let second = RATE as usize;
+            let mut y = Vec::with_capacity(x.len());
+            for (i, block) in x.chunks(STEP).enumerate() {
+                // From the third second to the sixth.
+                let way = ((i * STEP) as f64 / RATE - 3.0).clamp(0.0, 3.0) / 3.0;
+                sat.set_params(Params { drive_db: from + way * (to - from), ..p });
+                y.extend(block.iter().map(|&v| sat.process(v)));
+            }
+            for (i, (x, y)) in x.chunks(second).zip(y.chunks(second)).enumerate().skip(2) {
+                let change = rms_db(y) - rms_db(x);
+                assert!(change.abs() < 2.5, "{order:?}, {from} to {to} dB, second {i}: {change:+.2} dB");
+            }
+        }
+    }
+}
+
 #[test]
 fn auto_level_meets_a_new_drive_at_once() {
     // A steady tone, so that every difference is the change's.
