@@ -9,6 +9,7 @@ the API.
 - `auto_level` follows a drive that is turned while drums play. The level could fall by 20 dB and take many
   seconds to come back.
 - Plugin: a CLAP host that loads a project on another thread while the editor is open no longer crashes.
+- Plugin: on Windows the host gets the keys that the editor does not use, such as its shortcuts.
 
 ## 0.1.4
 

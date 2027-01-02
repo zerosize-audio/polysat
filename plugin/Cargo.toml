@@ -96,8 +96,9 @@ opt-level = 2
 [patch.crates-io]
 egui-baseview = { path = "vendor/egui-baseview" }
 # baseview from the UI kit: a close on Linux always waits for the window's thread, and on macOS no hidden
-# window is left for a file dialog to open on, and the editor opens before macOS 14 too.
+# window is left for a file dialog to open on, and the editor opens before macOS 14 too, and on Windows the host
+# gets the keys that the editor ignores.
 baseview = { git = "https://github.com/zerosize-audio/ui", branch = "main" }
 # nice-plug from the UI kit: a CLAP host that loads a project on another thread, and calls that the main one,
 # no longer ends when the editor is open.
-nice-plug = { git = "https://github.com/zerosize-audio/ui", branch = "dev/clever-keller-wyofeo" }
+nice-plug = { git = "https://github.com/zerosize-audio/ui", branch = "main" }
