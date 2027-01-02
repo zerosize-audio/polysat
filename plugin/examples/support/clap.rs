@@ -10,6 +10,7 @@ use clap_sys::events::{clap_event_header, clap_input_events, clap_output_events}
 use clap_sys::ext::gui::{CLAP_EXT_GUI, clap_host_gui};
 use clap_sys::ext::latency::{CLAP_EXT_LATENCY, clap_host_latency, clap_plugin_latency};
 use clap_sys::ext::state::{CLAP_EXT_STATE, clap_plugin_state};
+use clap_sys::ext::thread_check::{CLAP_EXT_THREAD_CHECK, clap_host_thread_check};
 use clap_sys::factory::plugin_factory::{CLAP_PLUGIN_FACTORY_ID, clap_plugin_factory};
 use clap_sys::host::clap_host;
 use clap_sys::plugin::clap_plugin;
@@ -25,6 +26,8 @@ unsafe extern "C" {
 /// the width in the upper half. There is one host for all instances, which is enough here.
 pub static CALLBACK: AtomicBool = AtomicBool::new(false);
 pub static RESIZE: AtomicU64 = AtomicU64::new(0);
+/// Whether the host calls every thread the main one. For instances that are made after it is set.
+pub static ALL_MAIN: AtomicBool = AtomicBool::new(false);
 
 unsafe extern "C" fn extension(_: *const clap_host, id: *const c_char) -> *const c_void {
     // SAFETY: the plugin passes a C string.
@@ -33,6 +36,8 @@ unsafe extern "C" fn extension(_: *const clap_host, id: *const c_char) -> *const
         (&raw const HOST_GUI).cast()
     } else if id == CLAP_EXT_LATENCY {
         (&raw const HOST_LATENCY).cast()
+    } else if id == CLAP_EXT_THREAD_CHECK && ALL_MAIN.load(Ordering::Acquire) {
+        (&raw const HOST_THREADS).cast()
     } else {
         null()
     }
@@ -53,6 +58,10 @@ unsafe extern "C" fn refuse(_: *const clap_host) -> bool {
     false
 }
 
+unsafe extern "C" fn agree(_: *const clap_host) -> bool {
+    true
+}
+
 unsafe extern "C" fn closed(_: *const clap_host, _: bool) {}
 
 static HOST_GUI: clap_host_gui = clap_host_gui {
@@ -64,6 +73,9 @@ static HOST_GUI: clap_host_gui = clap_host_gui {
 };
 
 static HOST_LATENCY: clap_host_latency = clap_host_latency { changed: Some(nothing) };
+
+static HOST_THREADS: clap_host_thread_check =
+    clap_host_thread_check { is_main_thread: Some(agree), is_audio_thread: Some(refuse) };
 
 static HOST: clap_host = clap_host {
     clap_version: CLAP_VERSION,

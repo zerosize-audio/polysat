@@ -2068,8 +2068,7 @@ dependencies = [
 [[package]]
 name = "nice-plug"
 version = "0.4.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3f47be74bed3e8aa17bb055d4ff89af1fb016aa0d2756cd9b6c029a3743676a5"
+source = "git+https://github.com/zerosize-audio/ui?branch=dev%2Fclever-keller-wyofeo#7ef0fb748227fd09a49d3f1abfb44ec34505d698"
 dependencies = [
  "anyhow",
  "anymap3",

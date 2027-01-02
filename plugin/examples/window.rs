@@ -2,7 +2,8 @@
 //!
 //! `cargo run --example window -- [seconds]`, Linux with X11 and macOS only. With `check` for the
 //! seconds it moves the pointer over a button and away, and fails if the editor then stops drawing, or if
-//! it, opened again, or the next instance does not open at the size that the host gave this one.
+//! it, opened again, or the next instance does not open at the size that the host gave this one. It also
+//! loads a state on another thread while the editor is open, in a host that calls that the main thread.
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "support/clap.rs"]
@@ -312,6 +313,32 @@ fn opens_at(p: &clap::Instance, size: (u32, u32)) -> Outcome {
     Ok(())
 }
 
+/// Load the state of `p` on another thread. The editor must be open, and hear of it on this one.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn load_elsewhere(p: &clap::Instance) -> Outcome {
+    use std::sync::atomic::Ordering;
+
+    struct Shared<'a>(&'a clap::Instance);
+    // SAFETY: only for the load below, while this thread waits.
+    unsafe impl Send for Shared<'_> {}
+
+    p.idle();
+    let state = p.save();
+    let shared = Shared(p);
+    std::thread::scope(|s| {
+        s.spawn(move || {
+            let shared = shared;
+            shared.0.load(&state);
+        });
+    });
+    if !clap::CALLBACK.load(Ordering::Acquire) {
+        return Err("the editor was not told of the state on its own thread".into());
+    }
+    p.idle();
+    println!("loaded a state on another thread");
+    Ok(())
+}
+
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn main() -> Outcome {
     use std::sync::atomic::Ordering;
@@ -339,6 +366,7 @@ fn main() -> Outcome {
         leave_the_user_alone();
         clap::alone();
         Window::without_graphics_card();
+        clap::ALL_MAIN.store(true, Ordering::Release);
     }
     let p = Instance::new(ID, 48_000.0);
     let gui: &clap_plugin_gui = p.extension(CLAP_EXT_GUI).ok_or("no editor")?;
@@ -404,6 +432,7 @@ fn main() -> Outcome {
     }
     let frames = FRAMES.load(Ordering::Relaxed);
     if is_check {
+        load_elsewhere(&p)?;
         drag_edge(&window, &p, gui, OTHER)?;
     }
     // SAFETY: the editor was made above.

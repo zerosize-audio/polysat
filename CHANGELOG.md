@@ -8,6 +8,7 @@ the API.
 - `auto_level` keeps the level at high drive. At 60 dB it was up to 8 dB too quiet.
 - `auto_level` follows a drive that is turned while drums play. The level could fall by 20 dB and take many
   seconds to come back.
+- Plugin: a CLAP host that loads a project on another thread while the editor is open no longer crashes.
 
 ## 0.1.4
 
