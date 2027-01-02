@@ -3,9 +3,13 @@
 This project follows [semantic versioning](https://semver.org). Before 1.0, a new minor version may break
 the API.
 
-## Unreleased
+## 0.1.4
 
+- Plugin: on macOS 11, 12 and 13 opening the editor no longer ends the host.
+- Plugin: on macOS file dialogs open on the host's window.
+- Plugin: on Linux closing the editor no longer crashes hosts.
 - Plugin: the VST3 no longer crashes in hosts that handle window messages while the editor changes a parameter.
+- Plugin: the window stays still while its corner is held.
 
 ## 0.1.3
 
